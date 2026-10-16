@@ -1,0 +1,10 @@
+.DS_Store
+/build/
+/dist/
+/keystore/
+/evidence/
+*.class
+*.log
+.env
+*.keystore
+*.jks

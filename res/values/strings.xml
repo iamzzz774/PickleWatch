@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">匹克球</string>
+    <string name="start">开始记录</string>
+    <string name="pause">暂停</string>
+    <string name="resume">继续</string>
+    <string name="end">结束</string>
+    <string name="export_csv">导出详细 CSV</string>
+    <string name="export_json">导出汇总 JSON</string>
+    <string name="new_session">新一局</string>
+    <string name="experimental_note">右手腕回合与挥拍分类均为实验性启发式</string>
+</resources>

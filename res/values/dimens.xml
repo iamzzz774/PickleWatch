@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="screen_padding">12dp</dimen>
+    <dimen name="touch_height">56dp</dimen>
+    <dimen name="corner_radius">18dp</dimen>
+</resources>

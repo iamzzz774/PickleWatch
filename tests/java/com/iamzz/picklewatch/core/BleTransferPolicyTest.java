@@ -1,0 +1,60 @@
+package com.iamzz.picklewatch.core;
+import com.iamzz.picklewatch.protocol.BleTransferPolicy;
+import com.iamzz.picklewatch.protocol.BleAckGate;
+import com.iamzz.picklewatch.protocol.BleSessionEpoch;
+import com.iamzz.picklewatch.protocol.BleSyncProtocol;
+public final class BleTransferPolicyTest {
+    public static void main(String[] args) throws Exception {
+        check(BatchSyncRetryPolicy.MAX_ATTEMPTS_PER_RECORD == 1, "one attempt only");
+        check(!BatchSyncRetryPolicy.canRetry(1), "no retry storm");
+        check(BatchSyncRetryPolicy.stopBatchAfterFailure(), "retain current and remaining");
+        BleSessionEpoch e = new BleSessionEpoch(); long old=e.next();
+        check(e.isCurrent(old), "active generation"); e.next();
+        check(!e.isCurrent(old), "stale delayed cleanup/storage ignored");
+        final Object[] live={new Object()}; final Object oldGatt=live[0]; final int[] closes={0};
+        final long active=e.current();
+        Runnable cleanup=e.guard(active,new Runnable(){public void run(){live[0]=null;closes[0]++;}});
+        e.next(); Object newGatt=new Object();live[0]=newGatt;cleanup.run();
+        check(live[0]==newGatt&&closes[0]==0,"old delayed cleanup cannot close a new GATT");
+        check(!e.matches(e.current(),oldGatt,live[0]),"exact GATT target required even for current generation");
+        check(e.matches(e.current(),newGatt,live[0]),"current exact session allowed");
+        Runnable oldStore=e.guard(active,new Runnable(){public void run(){throw new AssertionError("stale store ACK");}});
+        oldStore.run();
+        BleTransferPolicy bond=new BleTransferPolicy();bond.start(0,"pair wait",25);
+        check(bond.expiredReason(24)==null&&"pair wait".equals(bond.expiredReason(25)),"separate bounded pairing wait");
+        long pairing=e.current(); e.next();
+        check(!e.isCurrent(pairing),"invalid bond wait/deferred connect cancelled on session cleanup");
+        BleTransferPolicy p = new BleTransferPolicy(100, 30, 300);
+        p.start(0, "discovery", 12);
+        check(p.expiredReason(12).equals("discovery"), "discovery bounded");
+        p.start(20, "connect", 12); p.connected(21); p.stage(21,"services",8);
+        check(p.expiredReason(29).equals("services"), "timeout survives CONNECTED");
+        p.stage(30,"receive",10); p.progress(38);
+        check(p.expiredReason(39)==null, "progress refreshes idle deadline");
+        p.progress(48); p.progress(58); check(p.expiredReason(59)==null,"progress extends soft overall");
+        check(p.expiredReason(121)!=null,"hard bounded transfer");
+        check(!BleTransferPolicy.ackMtuReady(23, true), "20-byte ATT cannot send 32-byte ACK");
+        check(!BleTransferPolicy.ackMtuReady(247, false), "failed MTU not ready");
+        check(BleTransferPolicy.ackMtuReady(35, true), "minimum actual MTU");
+        check(BleTransferPolicy.rescanDelay(9)<=30000 && BleTransferPolicy.rescanDelay(2)>1200,"capped backoff");
+        byte[] env=BleSyncProtocol.buildEnvelope("test-session", "{}".getBytes("UTF-8"));
+        byte[] ack=BleSyncProtocol.buildAck("test-session",env);
+        BleAckGate gate=new BleAckGate();
+        check(!gate.accept("test-session",env,ack),"no ACK before END submitted");
+        gate.finalSubmitted(true); check(gate.accept("test-session",env,ack),"early authenticated ACK accepted");
+        check(!gate.takeSuccess(),"no durable success before indication confirmation");
+        gate.finalConfirmed(true); check(gate.takeSuccess(),"ACK before callback commits once");
+        check(!gate.takeSuccess(),"exactly once");
+        gate=new BleAckGate(); gate.finalSubmitted(true); gate.finalConfirmed(true);
+        byte[] bad=ack.clone(); bad[0]^=1;
+        check(!gate.accept("test-session",env,bad),"tamper rejected");
+        check(!gate.accept("other-session",env,ack),"session bound");
+        check(gate.accept("test-session",env,ack)&&gate.takeSuccess(),"callback before ACK");
+        gate=new BleAckGate(); gate.finalSubmitted(true); gate.accept("test-session",env,ack); gate.finalConfirmed(false);
+        check(!gate.takeSuccess(),"failed last indication retains pending");
+        gate=new BleAckGate(); gate.finalSubmitted(false);
+        check(!gate.accept("test-session",env,ack),"failed END submit no ACK");
+        System.out.println("PASS bounded BLE policy / generation / MTU / ACK-order tests");
+    }
+    static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
+}
