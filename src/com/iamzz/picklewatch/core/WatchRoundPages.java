@@ -29,17 +29,23 @@ public final class WatchRoundPages {
                         .describe("页码指示；左滑进入控制页"));
     }
     public static Scene home(String clock, boolean right, int pending, double diameter) {
+        return home(clock, right, pending, diameter, false);
+    }
+    public static Scene home(String clock, boolean right, int pending, double diameter, boolean syncing) {
         Scene s = new Scene("home"); s.radialLayout = true;
         s.add(row("home clock", 20, label(clock, 11, WHITE)));
-        s.add(row("home title", 26, new Cell("", 0, t("匹克球", 19, WHITE, true))));
+        s.add(row("home title", 26, new Cell("", 0, t(syncing ? "同步中" : "匹克球", 19, WHITE, true))));
         double go = Math.min(106, Math.max(72, diameter * .40));
         s.add(new Row("GO", go, go,
                 new Cell("go", ACCENT, t("GO", 28, 0xff000000, true),
                         t(right ? "右手" : "左手", 12, 0xff000000, false)).oval()
-                        .describe("开始三秒校准并记录，当前持拍手" + (right ? "右手" : "左手"))));
+                        .enabled(!syncing).describe("开始三秒校准并记录，当前持拍手" + (right ? "右手" : "左手"))));
         s.add(new Row("center gear", 48, 48,
                 new Cell("settings", DARK, t("⚙", 24, WHITE, false)).oval()
                         .describe("设置左右手、系统蓝牙配对和运动记录")));
+        s.pullToSync = !syncing;
+        s.accessibilityStatus = (syncing ? "同步中" : "首页，下拉松手同步全部运动记录")
+                + "，待同步 " + Math.max(0, pending) + " 条";
         s.focus = 2;
         return s;
     }
@@ -65,13 +71,13 @@ public final class WatchRoundPages {
         s.dashboard = true;
         s.focusId = "score:us";
         s.add(new Row("timer/heart", 20, 152, label(d.timer, 14, WHITE), label(d.heart, 11, LIME)));
-        s.add(new Row("score buttons", 64, 184,
+        s.add(new Row("score buttons", 80, 204,
                 new Cell("score:us", 0, t("我方", 10, LIME, false), t(d.scoreUs, d.scoreUs.length() > 5 ? 14 : 32, LIME, true)).longPress()
                     .describe("我方比分 " + d.scoreUs + "，轻点加一，长按减一"),
                 new Cell("score:opponent", 0, t("对方", 10, ACCENT, false), t(d.scoreOpponent, d.scoreOpponent.length() > 5 ? 14 : 32, ACCENT, true)).longPress()
                     .describe("对方比分 " + d.scoreOpponent + "，轻点加一，长按减一")));
-        s.add(new Row("total/cadence", 36, 204, compactMetric("挥拍 · 次", d.total, WHITE), compactMetric("节奏 · 次/分", d.cadence, WHITE)));
-        s.add(new Row("intensity/speed", 36, 168, compactMetric("均强 · 分", d.intensity, WHITE), compactMetric("拍速 · km/h", d.speed, LIME)));
+        s.add(new Row("total/cadence", 36, 204, compactMetric("挥拍", d.total, "次", WHITE), compactMetric("节奏", d.cadence, "次/分", WHITE)));
+        s.add(new Row("intensity/speed", 36, 168, compactMetric("均强", d.intensity, "分", WHITE), compactMetric("拍速", d.speed, "km/h", LIME)));
         s.status = d.status; s.hrRing=d.hrRing;
         s.accessibilityStatus=(d.hrRing==null?"":d.hrRing.description())+WorkoutStatusArcs.legend(d.status);
         s.deviceClock=d.clock;s.battery=d.battery;
@@ -80,8 +86,9 @@ public final class WatchRoundPages {
                 .describe("本地时间 "+d.clock+"，电池 "+d.battery+"；页码指示"));
         return s;
     }
-    private static Cell compactMetric(String label, String value, int color) {
-        return new Cell("", 0, t(label, 8.5, MUTED, false), t(value, 16, color, true));
+    private static Cell compactMetric(String label, String value, String unit, int color) {
+        return new Cell("", 0, t(label + " ", 8.5, MUTED, false), t(value, 16, color, true),
+                t(" " + unit, 8.5, MUTED, false));
     }
     public static Scene details(Live d) {
         Scene s = new Scene("workout details").coherent().add(title("本局详情"));

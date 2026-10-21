@@ -67,6 +67,7 @@ public final class RoundPreviewData {
         list.add(WatchRoundPages.active(d));
         list.add(WatchRoundPages.details(d));
         list.add(WatchRoundPages.historyDetail(stats,"10-15 16:42",false));
+        list.add(WatchRoundPages.home("23:59", true, stress ? Integer.MAX_VALUE : 3, diameter, true));
         return list;
     }
     private RoundPreviewData() { }

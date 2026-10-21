@@ -136,6 +136,10 @@ final class BleSyncManager {
                 });
     }
 
+    static boolean isTransferInProgress() {
+        return instance != null && (instance.preparing || instance.activeCallback != null);
+    }
+
     void syncBatch(List<PendingBatchSnapshot.Source> sources, BatchCallback callback) {
         // Freeze file and ID references BEFORE asynchronous preparation; never re-list a live queue.
         prepare(Collections.unmodifiableList(new ArrayList<PendingBatchSnapshot.Source>(sources)), true, callback);
@@ -145,6 +149,11 @@ final class BleSyncManager {
                          final BatchCallback callback) {
         if (Looper.myLooper() != mainHandler.getLooper()) {
             mainHandler.post(new Runnable() { @Override public void run() { prepare(sources, batch, callback); }});
+            return;
+        }
+        if (WorkoutActivity.hasActiveWorkout()) {
+            callback.onComplete(new BleSyncResult(BleSyncResult.State.RETRYABLE_FAILURE,
+                    "运动结束后再同步，记录已保留"), null);
             return;
         }
         if (preparing || activeCallback != null) {

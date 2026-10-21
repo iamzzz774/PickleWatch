@@ -90,6 +90,7 @@ public final class RoundScreen {
         public WorkoutStatusArcs.Segment[] status;
         public HeartRateZoneRing hrRing;
         public String focusId;
+        public boolean pullToSync;
         public Scene(String name) { this.name = name; }
         public Scene coherent() { coherentControls = true; return this; }
         public Scene add(Row row) { rows.add(row); return this; }
@@ -307,11 +308,11 @@ public final class RoundScreen {
                     }
                     continue;
                 }
-                place(rows.get(i), stableLane ? new Box(frame.viewport.left,y,frame.viewport.right,y+heights[i]) : circle.row(y, y + heights[i], rows.get(i).maxWidth), surface, frame, maxScroll == 0 && rows.size() == 4 && rows.get(0).name.equals("timer/heart"));
+                place(rows.get(i), stableLane ? new Box(frame.viewport.left,y,frame.viewport.right,y+heights[i]) : circle.row(y, y + heights[i], rows.get(i).maxWidth), surface, frame, maxScroll == 0 && rows.size() == 4 && (rows.get(0).name.equals("timer/heart") || rows.get(0).name.equals("home clock")));
             }
             if (footer != null) {
                 int start = frame.cells.size();
-                place(footer, circle.row(footerTop, footerTop + footerHeight, footer.maxWidth), surface, frame, (footerHeight == 20 || footerHeight == 32 || footer.name.equals("page dots")));
+                place(footer, circle.row(footerTop, footerTop + footerHeight, footer.maxWidth), surface, frame, (maxScroll == 0 || footerHeight == 20 || footerHeight == 32 || footer.name.equals("page dots")));
                 frame.pinnedCells.addAll(frame.cells.subList(start, frame.cells.size()));
             }
             return frame;
@@ -332,6 +333,10 @@ public final class RoundScreen {
             Scene fallback=new Scene(scene.name);fallback.rows.addAll(scene.rows);fallback.rows.add(scene.footer);
             fallback.focusId=scene.focusId;fallback.status=scene.status;fallback.hrRing=scene.hrRing;
             return prepareContent(fallback,width,height,surface);
+        }
+        if (scene.radialLayout && "home".equals(scene.name)) {
+            Plan home = home(scene, circle, surface);
+            if (home != null) return home;
         }
         if (scene.controlGrid) {
             Plan grid = controls(scene, circle, surface);
@@ -468,28 +473,46 @@ public final class RoundScreen {
     /** Fixed proportional dashboard, using the actual runtime dp viewport.
      * Font enlargement / pathological duration values retain readable fallback. */
     private static Plan dashboard(Scene scene, RoundGeometry circle, Surface surface) {
-        int n = scene.rows.size();
-        double d = circle.radius * 2, top = circle.cy - d * .38;
-        double[] weights = {.105, .26, .16, .16};
-        double[] hs = new double[n], ys = new double[n], cs = new double[n];
-        double y = top;
-        for (int i=0; i<n; i++) {
-            Row row = scene.rows.get(i);
-            hs[i] = Math.max(i == 1 ? 48 : 0, d * weights[i]);
-            ys[i] = y;
-            double w = Math.min(row.maxWidth, circle.chord(y, y+hs[i]));
-            if (!targetsFit(row,w) || compactNeeded(row,w,surface) > hs[i]+.001) return null;
-            y += hs[i];
+        double scale = Math.min(circle.width,circle.height) / 233.0;
+        // Enlarge the score rectangles while preserving the bottom clock and
+        // page markers in the heart-rate ring's opening.
+        double[] ys = {40*scale,64*scale,145*scale,169*scale};
+        double[] hs = {22*scale,80*scale,23*scale,23*scale};
+        for(int i=0;i<scene.rows.size();i++) {
+            Row row=scene.rows.get(i);
+            double w=Math.min(row.maxWidth,circle.chord(ys[i],ys[i]+hs[i]));
+            if(!targetsFit(row,w) || compactNeeded(row,w,surface)>hs[i]+.001) return null;
         }
-        double fh = scene.deviceClock==null?20:32, ft = circle.cy + d * (scene.deviceClock==null?.40:.31);
-        if (y > ft || ft+fh > circle.cy+circle.radius-1
-                || compactNeeded(scene.footer, Math.min(scene.footer.maxWidth,circle.chord(ft,ft+fh)),surface) > fh) return null;
-        return new Plan(circle,scene.rows,hs,ys,cs,top,y,0,0,scene.footer,ft,fh);
+        double ft=194*scale, fh=24*scale;
+        if(compactNeeded(scene.footer,Math.min(scene.footer.maxWidth,circle.chord(ft,ft+fh)),surface)>fh) return null;
+        return new Plan(circle,scene.rows,hs,ys,new double[4],0,circle.height,0,0,scene.footer,ft,fh);
+    }
+    private static Plan home(Scene scene,RoundGeometry circle,Surface surface) {
+        double scale=Math.min(circle.width,circle.height)/233.0;
+        double[] ys={10*scale,32*scale,62*scale,160*scale};
+        double[] hs={20*scale,28*scale,scene.rows.get(2).minHeight,48};
+        if(hs[2]<72 || ys[2]+hs[2]+2>ys[3]) return null;
+        for(int i=0;i<scene.rows.size();i++) {
+            Row row=scene.rows.get(i);
+            double w=Math.min(row.maxWidth,circle.chord(ys[i],ys[i]+hs[i]));
+            if(!targetsFit(row,w) || compactNeeded(row,w,surface)>hs[i]+.001) return null;
+        }
+        return new Plan(circle,scene.rows,hs,ys,new double[4],0,circle.height,0,0,null,0,0);
+    }
+    private static boolean inlineMetric(Row row) {
+        return row.name.equals("total/cadence") || row.name.equals("intensity/speed");
     }
     private static double compactNeeded(Row row,double width,Surface surface) {
         double w=(width-GAP*(row.cells.length-1))/row.cells.length;
         double h=row.cells[0].actionable()?48:0;
-        for(Cell c:row.cells) h=Math.max(h,textHeight(lines(c,w-4,surface))+4);
+        for(Cell c:row.cells) {
+            if(inlineMetric(row)) {
+                double total=3, height=0;
+                for(Text t:c.texts) { Bounds b=surface.measure(t.value,t.size,t.bold); total+=b.width()+1; height=Math.max(height,b.height()); }
+                if(total>w) return Double.POSITIVE_INFINITY;
+                h=Math.max(h,height+4);
+            } else h=Math.max(h,textHeight(lines(c,w-4,surface))+4);
+        }
         return h;
     }
     private static void place(Row row, Box box, Surface surface, Frame frame, boolean compact) {
@@ -503,6 +526,19 @@ public final class RoundScreen {
         for (int i = 0; i < row.cells.length; i++) {
             Cell cell = row.cells[i];
             Box cb = new Box(box.left + i * (w + GAP), box.top, box.left + i * (w + GAP) + w, box.bottom);
+            if(compact && inlineMetric(row)) {
+                List<Glyph> glyphs=new ArrayList<Glyph>();
+                double total=-1;
+                for(Text text:cell.texts) total+=surface.measure(text.value,text.size,text.bold).width()+1;
+                double x=(cb.left+cb.right-total)/2;
+                for(Text text:cell.texts) {
+                    Bounds b=surface.measure(text.value,text.size,text.bold);
+                    glyphs.add(new Glyph(text,text.value,x-b.left,(cb.top+cb.bottom-b.top-b.bottom)/2,b));
+                    x+=b.width()+1;
+                }
+                frame.cells.add(new PlacedCell(cell,cb,glyphs,row.name+"#"+i));
+                continue;
+            }
             List<Line> ls = lines(cell, cb.width() - padding * 2, surface);
             double y = cb.top + (cb.height() - textHeight(ls)) / 2;
             List<Glyph> glyphs = new ArrayList<Glyph>();

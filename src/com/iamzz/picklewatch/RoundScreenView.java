@@ -260,7 +260,12 @@ public final class RoundScreenView extends View implements Surface {
         invalidate();
     }
     private void handle(final Result result) {
-        if (result.kind == Kind.ARMED) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        if (result.kind == Kind.PULL_DOWN) {
+            if (scene != null && scene.pullToSync && previousScene == null) {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                dispatch("sync_all", false);
+            }
+        } else if (result.kind == Kind.ARMED) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
         else if (result.kind == Kind.LONG) {
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); dispatch(result.id, true);
         } else if (result.kind == Kind.HOLD_CANCEL) {
@@ -276,7 +281,13 @@ public final class RoundScreenView extends View implements Surface {
         } else if (result.kind == Kind.ACTION) { performClick(); dispatch(result.id, false); }
         else if ((result.kind == Kind.SWIPE_LEFT || result.kind == Kind.SWIPE_RIGHT)
                 && scene.footer != null && listener != null) {
+            // Existing in-workout data/control paging is not a Back action.
             listener.page(result.kind == Kind.SWIPE_LEFT ? 1 : 0);
+        } else if (result.kind == Kind.SWIPE_RIGHT) {
+            if (previousScene != null) {
+                handler.removeCallbacks(transientEnd);
+                restoreTransient();
+            } else dispatch("navigate_back", false);
         }
     }
     @Override public boolean onTouchEvent(MotionEvent e) {
@@ -302,7 +313,8 @@ public final class RoundScreenView extends View implements Surface {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 cancelGesture(false); gestureGeneration++;
-                gesture.down(f,x,y,SystemClock.uptimeMillis());
+                gesture.down(f,x,y,SystemClock.uptimeMillis(),
+                        scene.pullToSync && previousScene == null);
                 if (gesture.timed()) { parentIntercept(true); handler.post(ticker); }
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:

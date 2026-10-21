@@ -5,6 +5,7 @@ import com.iamzz.picklewatch.core.RoundInteraction.*;
 
 public final class RoundInteractionTest {
     public static void runAll() {
+        X3TouchRegionTest.runAll();
         try {
             String production = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
                     System.getProperty("picklewatch.root"),"src/com/iamzz/picklewatch/MainActivity.java")),java.nio.charset.StandardCharsets.UTF_8);

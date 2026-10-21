@@ -6,7 +6,7 @@ import com.iamzz.picklewatch.core.RoundScreen.PlacedCell;
 /** Shared executable pointer policy. Every hit uses the renderer's current
  * viewport rectangles and dp coordinates, including a scrolled row. */
 public final class RoundInteraction {
-    public enum Kind { NONE, ACTION, LONG, HOLD_COMPLETE, HOLD_CANCEL, ARMED, SWIPE_LEFT, SWIPE_RIGHT }
+    public enum Kind { NONE, ACTION, LONG, HOLD_COMPLETE, HOLD_CANCEL, ARMED, SWIPE_LEFT, SWIPE_RIGHT, PULL_DOWN }
     public static final class Result {
         public final Kind kind; public final String id;
         Result(Kind kind, String id) { this.kind = kind; this.id = id; }
@@ -16,11 +16,17 @@ public final class RoundInteraction {
     private double downX, downY, downScroll;
     private long downTime;
     private boolean active, dragging, horizontal, longFired, cancelled, armed;
+    private boolean pullAllowed;
     public double scroll, progress;
     public String holdingId() { return pressed == null ? "" : pressed.cell.id; }
     public boolean timed() { return pressed != null && (pressed.cell.hold || pressed.cell.longPress) && !dragging && !cancelled; }
     public void down(Frame frame, double x, double y, long now) {
+        down(frame, x, y, now, false);
+    }
+    public void down(Frame frame, double x, double y, long now, boolean allowPull) {
         cancel(); downX = x; downY = y; downTime = now;
+        // Only an opted-in Home at its top can consume downward overscroll.
+        pullAllowed = allowPull && frame.scroll <= .5 && y >= 12 && frame.circle.contains(x, y);
         downScroll = scroll = frame.scroll;
         active = true; pressed = frame.hit(x,y); dragging = horizontal = longFired = cancelled = armed = false;
     }
@@ -86,6 +92,8 @@ public final class RoundInteraction {
         Result result = NONE;
         if (dragging) {
             if (horizontal && Math.abs(x-downX) > 40) result = new Result(x<downX?Kind.SWIPE_LEFT:Kind.SWIPE_RIGHT, "");
+            else if (pullAllowed && y-downY + 1e-6 >= 48 && y-downY >= Math.abs(x-downX)*1.5
+                    && frame.circle.contains(x,y)) result = new Result(Kind.PULL_DOWN, "sync_all");
         } else if (pressed != null) {
             PlacedCell c = current(frame);
             boolean inside = pressed.cell.hold ? holdInside(frame,x,y) : c != null && c.contains(x,y) && frame.circle.contains(x,y);
@@ -98,5 +106,5 @@ public final class RoundInteraction {
     }
     /** CANCEL, multi-touch, resize, detachment and page transitions never fire. */
     private void clearPressed() { pressed = null; progress = 0; armed = false; cancelled = true; }
-    public void cancel() { clearPressed(); active = false; dragging = horizontal = false; }
+    public void cancel() { clearPressed(); active = false; dragging = horizontal = pullAllowed = false; }
 }

@@ -315,6 +315,10 @@ public class MainActivity extends Activity implements SensorEventListener {
             renderState();
             return;
         }
+        if (state == AppState.SUMMARY) {
+            startNewSession();
+            return;
+        }
         super.onBackPressed();
     }
 
@@ -329,6 +333,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (state == AppState.IDLE && historyVisible) {
             historyVisible = false;
             renderState();
+            return;
+        }
+        if (state == AppState.SUMMARY) {
+            startNewSession();
             return;
         }
         super.finish();
@@ -579,7 +587,31 @@ public class MainActivity extends Activity implements SensorEventListener {
         return events;
     }
 
+    private boolean syncInProgress() {
+        return batchSyncing || BleSyncManager.isTransferInProgress()
+                || pendingBatchSyncAfterBlePermission || pendingSyncAfterBlePermission
+                || pendingSummaryFileAfterBlePermission != null;
+    }
+
+    private boolean canStartWorkoutNow() {
+        if (!syncInProgress()) return true;
+        showMessage("同步中，请稍后开始", Toast.LENGTH_SHORT);
+        return false;
+    }
+
+    private boolean canSyncNow() {
+        return com.iamzz.picklewatch.core.ManualSyncPolicy.maySync(
+                state.name(), WorkoutActivity.hasActiveWorkout(), pendingStartAfterPermission);
+    }
+
+    private final Runnable idleSyncRefresh = new Runnable() {
+        @Override public void run() {
+            if (state == AppState.IDLE && !activityDestroyed) renderState();
+        }
+    };
+
     private void requestStart() {
+        if (!canStartWorkoutNow()) return;
         if (state != AppState.IDLE || pendingStartAfterPermission) {
             return;
         }
@@ -678,6 +710,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 }
                 return;
             }
+            if (!canSyncNow()) return;
             if (resumeBatch) {
                 requestBatchSync();
             } else if (resumeCurrent) {
@@ -689,6 +722,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void startCountdown() {
+        if (!canStartWorkoutNow()) return;
         if (state != AppState.IDLE) {
             return;
         }
@@ -929,9 +963,6 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (saveError != null) {
             showMessage("会话处理不完整：" + saveError, Toast.LENGTH_LONG);
         }
-        if (saveRecord && sessionStore != null && sessionStore.getJsonFile().isFile()) {
-            requestSessionSync(false);
-        }
         if (nextSession) {
             startNextGame();
             showMessage(saveRecord && saveError == null ? "本局已保存，下一局校准中"
@@ -962,6 +993,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void startNextGame() {
+        if (!canStartWorkoutNow()) return;
         unregisterSensors();
         handler.removeCallbacksAndMessages(null);
         state = AppState.IDLE;
@@ -1179,6 +1211,8 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void renderIdle() {
+        handler.removeCallbacks(idleSyncRefresh);
+        if (syncInProgress()) handler.postDelayed(idleSyncRefresh, 500L);
         if (roundLayout) {
             renderRoundIdle();
             return;
@@ -1199,6 +1233,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         start.setMinHeight(0);
         start.setTextSize(22);
         start.setContentDescription("开始三秒校准并记录");
+        start.setEnabled(!syncInProgress());
         start.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1257,7 +1292,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         setRoundPage(WatchRoundPages.home(roundClock(), rightHanded,
                 SessionStore.listPending(this).size(),
                 getResources().getDisplayMetrics().widthPixels
-                        / (double) getResources().getDisplayMetrics().density));
+                        / (double) getResources().getDisplayMetrics().density, syncInProgress()));
     }
 
     private void renderHistory() {
@@ -1770,6 +1805,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void requestSessionSync(boolean showToast) {
+        if (!canSyncNow()) return;
         String[] missingBle = missingBlePermissions();
         if (missingBle.length > 0) {
             pendingSyncAfterBlePermission = true;
@@ -1787,6 +1823,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private void requestSummaryFileSync(
             File summaryFile, String sessionId, boolean showToast) {
+        if (!canSyncNow()) return;
         String[] missingBle = missingBlePermissions();
         if (missingBle.length > 0) {
             pendingSummaryFileAfterBlePermission = summaryFile;
@@ -1806,6 +1843,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void syncSummaryFile(
             File summaryFile, final String sessionId, final boolean showToast,
             final SyncCompletion completion) {
+        if (!canSyncNow()) return;
         if (summaryFile == null || !summaryFile.isFile()) {
             syncUiState = SyncUiState.FAILED;
             updateSyncUi();
@@ -1887,6 +1925,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void requestBatchSync() {
+        if (!canSyncNow()) return;
         if (batchSyncing) return;
         String[] missingBle = missingBlePermissions();
         if (missingBle.length > 0) {
@@ -1912,6 +1951,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void syncNextBatchRecord() {
+        if (!canSyncNow()) return;
         if (!batchSyncing) return;
         if (batchSyncQueue.isEmpty()) {
             batchSyncing = false;
@@ -2673,6 +2713,10 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private void onRoundAction(String id, boolean longPress) {
+        if ("navigate_back".equals(id)) {
+            if (!isWorkoutSessionPage()) onBackPressed();
+            return;
+        }
         if ("go".equals(id)) requestStart();
         else if ("settings".equals(id)) showSettingsDialog();
         else if ("history".equals(id)) { historyVisible = true; renderState(); }
@@ -2825,14 +2869,34 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private interface RoundDialogAction { void action(Dialog dialog, String id); }
 
-    private Dialog showRoundDialog(RoundScreen.Scene scene, final RoundDialogAction action) {
+    private Dialog showRoundDialog(final RoundScreen.Scene scene, final RoundDialogAction action) {
         final Dialog dialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
         final RoundScreenView view = new RoundScreenView(this);
         view.setScene(scene);
+        final Runnable safeBack = new Runnable() {
+            @Override public void run() {
+                String id = com.iamzz.picklewatch.core.RoundBackPolicy.action(state.name(), scene.name);
+                if (id.isEmpty()) return;
+                if (com.iamzz.picklewatch.core.RoundBackPolicy.SYSTEM_BACK.equals(id)) dialog.dismiss();
+                else action.action(dialog, id);
+            }
+        };
+        dialog.setCancelable(!isWorkoutSessionPage());
+        dialog.setOnKeyListener(new android.content.DialogInterface.OnKeyListener() {
+            @Override public boolean onKey(android.content.DialogInterface ignored, int code,
+                    android.view.KeyEvent event) {
+                if (code != android.view.KeyEvent.KEYCODE_BACK) return false;
+                if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) safeBack.run();
+                return true;
+            }
+        });
         view.setListener(new RoundScreenView.Listener() {
             @Override public void page(int page) { }
             @Override public void holdCancelled() { }
-            @Override public void action(String id, boolean longPress) { action.action(dialog, id); }
+            @Override public void action(String id, boolean longPress) {
+                if ("navigate_back".equals(id)) safeBack.run();
+                else action.action(dialog, id);
+            }
         });
         dialog.setContentView(view, new ViewGroup.LayoutParams(-1, -1));
         dialog.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {

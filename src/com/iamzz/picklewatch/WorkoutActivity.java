@@ -14,6 +14,12 @@ public final class WorkoutActivity extends MainActivity {
         current = new WeakReference<>(this);
     }
 
+    static boolean hasActiveWorkout() {
+        WorkoutActivity activity = current.get();
+        return activity != null && !activity.isFinishing() && !activity.isDestroyed()
+                && activity.hasProtectedWorkout();
+    }
+
     static boolean resumeExistingWorkout(Context context) {
         WorkoutActivity activity = current.get();
         if (activity == null || activity.isFinishing() || activity.isDestroyed()

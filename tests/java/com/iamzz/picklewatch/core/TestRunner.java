@@ -9,6 +9,9 @@ public final class TestRunner {
         SessionMetricsTest.runAll();
         SessionRecordJsonTest.runAll();
         WorkoutFlowPolicyTest.runAll();
+        ManualSyncPolicyTest.runAll();
+        RoundBackPolicyTest.runAll();
+        HomePullSyncTest.runAll();
         WatchUiFormatTest.runAll();
         WatchUiLayoutTest.runAll();
         WorkoutStatusArcsTest.runAll();
