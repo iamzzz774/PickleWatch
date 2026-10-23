@@ -17,6 +17,9 @@ public final class RoundInteraction {
     private long downTime;
     private boolean active, dragging, horizontal, longFired, cancelled, armed;
     private boolean pullAllowed;
+    private double pullDistance;
+    public double pullDistance() { return pullDistance; }
+    public boolean pullReady() { return HomeSyncFeedback.ready(pullDistance); }
     public double scroll, progress;
     public String holdingId() { return pressed == null ? "" : pressed.cell.id; }
     public boolean timed() { return pressed != null && (pressed.cell.hold || pressed.cell.longPress) && !dragging && !cancelled; }
@@ -66,6 +69,7 @@ public final class RoundInteraction {
             boolean hold = pressed != null && pressed.cell.hold;
             clearPressed(); dragging = true; horizontal = Math.abs(dx) > Math.abs(dy) * 1.2;
             if (!horizontal) scroll = Math.max(0,Math.min(frame.maxScroll,downScroll-dy));
+            updatePull(frame,x,y);
             return hold ? new Result(Kind.HOLD_CANCEL, "") : NONE;
         }
         if (dragging && !horizontal) scroll = Math.max(0,Math.min(frame.maxScroll,downScroll-dy));
@@ -76,7 +80,13 @@ public final class RoundInteraction {
                 return hold ? new Result(Kind.HOLD_CANCEL, "") : NONE;
             }
         }
+        updatePull(frame,x,y);
         return NONE;
+    }
+    private void updatePull(Frame frame, double x, double y) {
+        double dy=y-downY;
+        pullDistance = active && dragging && !horizontal && pullAllowed
+                && dy >= Math.abs(x-downX)*1.5 && frame.circle.contains(x,y) ? Math.max(0,dy) : 0;
     }
     /** Release is authoritative for elapsed hold time: a busy UI thread may
      * deliver UP between the 840ms frame and the next scheduled ticker. */
@@ -92,7 +102,7 @@ public final class RoundInteraction {
         Result result = NONE;
         if (dragging) {
             if (horizontal && Math.abs(x-downX) > 40) result = new Result(x<downX?Kind.SWIPE_LEFT:Kind.SWIPE_RIGHT, "");
-            else if (pullAllowed && y-downY + 1e-6 >= 48 && y-downY >= Math.abs(x-downX)*1.5
+            else if (pullAllowed && HomeSyncFeedback.ready(y-downY) && y-downY >= Math.abs(x-downX)*1.5
                     && frame.circle.contains(x,y)) result = new Result(Kind.PULL_DOWN, "sync_all");
         } else if (pressed != null) {
             PlacedCell c = current(frame);
@@ -106,5 +116,5 @@ public final class RoundInteraction {
     }
     /** CANCEL, multi-touch, resize, detachment and page transitions never fire. */
     private void clearPressed() { pressed = null; progress = 0; armed = false; cancelled = true; }
-    public void cancel() { clearPressed(); active = false; dragging = horizontal = pullAllowed = false; }
+    public void cancel() { clearPressed(); active = false; dragging = horizontal = pullAllowed = false; pullDistance = 0; }
 }

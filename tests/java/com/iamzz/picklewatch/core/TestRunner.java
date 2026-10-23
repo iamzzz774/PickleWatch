@@ -12,6 +12,7 @@ public final class TestRunner {
         ManualSyncPolicyTest.runAll();
         RoundBackPolicyTest.runAll();
         HomePullSyncTest.runAll();
+        HomeSyncFeedbackTest.runAll();
         WatchUiFormatTest.runAll();
         WatchUiLayoutTest.runAll();
         WorkoutStatusArcsTest.runAll();

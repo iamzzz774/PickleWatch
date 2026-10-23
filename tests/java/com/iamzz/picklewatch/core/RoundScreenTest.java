@@ -12,6 +12,7 @@ public final class RoundScreenTest {
     public static long frames, cells, glyphs, cases;
     public static void runAll() {
         frames = cells = glyphs = cases = 0;
+        summaryActionsFirst();
         compactEnd();
         coherentControls();
         stableInnerPages();
@@ -36,6 +37,33 @@ public final class RoundScreenTest {
         check(!circle.contains(new Box(full.left - 1, full.top, full.right + 1, full.bottom)), "detect clipped corners");
         System.out.println("RoundScreenTest PASS cases=" + cases + " frames=" + frames + " cells=" + cells
                 + " glyphs=" + glyphs + " (all row corners/text bboxes, 48dp targets, hit centers, every source/action reachable)");
+    }
+    private static void summaryActionsFirst() {
+        for (boolean saved : new boolean[]{false, true})
+        for (boolean enabled : new boolean[]{false, true}) {
+            Scene page = WatchRoundPages.summary(saved, new String[][]{
+                {"比分", "11 : 3"}, {"运动时长", "03:41"}, {"挥拍", "128 次"}},
+                enabled ? "本局尚未同步" : "正在同步…", enabled ? "同步手机" : "正在同步…", enabled);
+            check(page.rows.get(1).name.equals("summary final actions"), "Home/new game immediately below summary title");
+            check(page.rows.get(2).name.equals("sync action"), "sync action before all stats");
+            check(page.rows.get(3).name.equals("BLE status"), "sync status follows buttons, not before");
+            check(page.rows.get(4).name.equals("summary stat 0"), "score and every original stat retained after controls");
+            RoundRasterSurface raster = new RoundRasterSurface(233,233,2,1);
+            Frame frame = RoundScreen.layout(page,233,233,raster,Double.NaN);
+            Set<String> visible = new HashSet<String>();
+            for (PlacedCell c : frame.cells) {
+                if (!c.cell.actionable()) continue;
+                visible.add(c.cell.id);
+                double x=(c.box.left+c.box.right)/2, y=(c.box.top+c.box.bottom)/2;
+                PlacedCell hit=frame.hit(x,y);
+                check(c.cell.enabled ? hit!=null && hit.cell.id.equals(c.cell.id) : hit==null,
+                    "summary button enabled state and actual hit center preserved: "+c.cell.id);
+            }
+            check(visible.containsAll(java.util.Arrays.asList("home","again","sync")),
+                "all three summary buttons must be visible immediately on normal X3");
+            raster.dispose();
+        }
+        System.out.println("SummaryActionsFirst PASS saved/unsaved, sync idle/busy; all buttons initial viewport before stats");
     }
     private static void compactEnd() {
         RoundRasterSurface s = new RoundRasterSurface(233,233,2,1);

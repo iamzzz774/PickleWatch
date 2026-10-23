@@ -20,6 +20,7 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeProvider;
 import com.iamzz.picklewatch.core.RoundInteraction;
+import com.iamzz.picklewatch.core.HomeSyncFeedback;
 import com.iamzz.picklewatch.core.RoundInteraction.Result;
 import com.iamzz.picklewatch.core.RoundInteraction.Kind;
 import com.iamzz.picklewatch.core.RoundGeometry.Box;
@@ -50,6 +51,9 @@ public final class RoundScreenView extends View implements Surface {
     private Listener listener;
     private double scroll = Double.NaN, previousScroll;
     private final RoundInteraction gesture = new RoundInteraction();
+    private boolean pullThresholdNotified;
+    private double reboundDistance;
+    private long reboundStarted;
     private int sceneGeneration, gestureGeneration;
     private int accessibilityFocus = -1;
     private float density, fontDensity;
@@ -78,6 +82,7 @@ public final class RoundScreenView extends View implements Surface {
     }
     private void displayScene(Scene value) {
         boolean same = scene != null && scene.name.equals(value.name);
+        if (same && scene.homeSyncing != value.homeSyncing) cancelGesture(false);
         scene = value;
         if (!same) { sceneGeneration++; scroll = Double.NaN; cancelGesture(false); }
         frame = null; plan = null;
@@ -224,6 +229,15 @@ public final class RoundScreenView extends View implements Surface {
                 (float) (Math.min(f.circle.width,f.circle.height)/2) * density, Path.Direction.CW);
         canvas.clipPath(clip);
         RoundScreen.draw(f, this, gesture.holdingId(), gesture.progress);
+        if (scene != null && "home".equals(scene.name) && previousScene == null) {
+            long now=SystemClock.uptimeMillis();
+            double pull=gesture.pullDistance();
+            if (pull<=0) pull=HomeSyncFeedback.rebound(reboundDistance,now-reboundStarted);
+            HomeSyncFeedback.draw(f,this,pull,scene.homeSyncing,now);
+            // No timer owns the activity. Redraw only while actually visible.
+            boolean rebounding=gesture.pullDistance()<=0 && pull>0;
+            if ((scene.homeSyncing || rebounding) && isShown() && hasWindowFocus()) postInvalidateOnAnimation();
+        }
         if (banner != null) {
             if (bannerPlan == null) bannerPlan = RoundScreen.prepare(banner,
                     getWidth() / (double) density, getHeight() / (double) density, this);
@@ -256,6 +270,7 @@ public final class RoundScreenView extends View implements Surface {
         gestureGeneration++;
         boolean pending = gesture.timed();
         handler.removeCallbacks(ticker); gesture.cancel(); parentIntercept(false);
+        pullThresholdNotified=false; reboundDistance=0;
         if (pending && notify && listener != null) listener.holdCancelled();
         invalidate();
     }
@@ -322,13 +337,20 @@ public final class RoundScreenView extends View implements Surface {
             case MotionEvent.ACTION_MOVE:
                 Result move = gesture.move(f,x,y,ViewConfiguration.get(getContext()).getScaledTouchSlop()/density);
                 scroll = gesture.scroll;
+                if (gesture.pullDistance()>0) parentIntercept(true);
+                if (gesture.pullReady() && !pullThresholdNotified) {
+                    pullThresholdNotified=true;
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    announceForAccessibility("松手同步");
+                }
                 // Scrolling quietly cancels a hold. A toast must not swallow the
                 // scroll that just made the end/next row reachable.
                 if (move.kind != Kind.HOLD_CANCEL) handle(move);
                 invalidate(); return true;
             case MotionEvent.ACTION_UP:
                 parentIntercept(false); handler.removeCallbacks(ticker);
-                handle(gesture.up(f,x,y,SystemClock.uptimeMillis())); invalidate(); return true;
+                reboundDistance=gesture.pullDistance(); reboundStarted=SystemClock.uptimeMillis();
+                handle(gesture.up(f,x,y,reboundStarted)); invalidate(); return true;
             case MotionEvent.ACTION_CANCEL:
                 gestureGeneration++; cancelGesture(false); return true;
             default: return true;

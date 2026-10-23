@@ -90,7 +90,7 @@ public final class RoundScreen {
         public WorkoutStatusArcs.Segment[] status;
         public HeartRateZoneRing hrRing;
         public String focusId;
-        public boolean pullToSync;
+        public boolean pullToSync, homeSyncing;
         public Scene(String name) { this.name = name; }
         public Scene coherent() { coherentControls = true; return this; }
         public Scene add(Row row) { rows.add(row); return this; }

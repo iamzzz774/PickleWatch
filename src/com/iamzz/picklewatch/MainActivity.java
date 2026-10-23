@@ -1930,6 +1930,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         String[] missingBle = missingBlePermissions();
         if (missingBle.length > 0) {
             pendingBatchSyncAfterBlePermission = true;
+            renderState();
             requestPermissions(missingBle, REQUEST_BLE_SYNC);
             return;
         }
@@ -1957,7 +1958,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             batchSyncing = false;
             batchSyncAttempt = 0;
             renderState();
-            showMessage("已打包同步全部 " + batchSyncCompleted + " 条原始记录", Toast.LENGTH_LONG);
+            showMessage("同步完成 · " + batchSyncCompleted + " 条", Toast.LENGTH_LONG);
             return;
         }
         final ArrayList<PendingBatchSnapshot.Source> sources = new ArrayList<PendingBatchSnapshot.Source>();

@@ -330,24 +330,24 @@ public final class StaticConfigurationTest {
     private static void verifiesVersions(
             String watchManifest, String phoneManifest,
             String buildScript, String phoneBuildScript, String readme) {
-        assertContains(watchManifest, "android:versionName=\"1.6.23\"",
+        assertContains(watchManifest, "android:versionName=\"1.6.25\"",
                 "手表版本名错误");
-        assertContains(watchManifest, "android:versionCode=\"76\"",
+        assertContains(watchManifest, "android:versionCode=\"78\"",
                 "手表版本号错误");
         assertContains(phoneManifest, "android:versionName=\"2.7.14\"",
                 "手机版本名错误");
         assertContains(phoneManifest, "android:versionCode=\"59\"",
                 "手机版本号错误");
-        assertContains(buildScript, "VERSION_NAME=\"1.6.23\"",
+        assertContains(buildScript, "VERSION_NAME=\"1.6.25\"",
                 "手表构建脚本版本名必须与 Manifest 一致");
-        assertContains(buildScript, "VERSION_NAME=\"1.6.23\"",
+        assertContains(buildScript, "VERSION_NAME=\"1.6.25\"",
                 "圆屏构建脚本版本名必须与 README 一致");
-        assertContains(buildScript, "VERSION_CODE=\"76\"",
+        assertContains(buildScript, "VERSION_CODE=\"78\"",
                 "手表构建脚本版本号必须与 Manifest 一致");
         assertContains(phoneBuildScript,
                 "APK_FILE=\"$DIST_DIR/picklewatch-phone-v$PHONE_VERSION_NAME.apk\"",
                 "手机构建产物必须包含 Manifest 版本名");
-        assertContains(readme, "1.6.23（versionCode 76）", "README watch version matches manifest");
+        assertContains(readme, "1.6.25（versionCode 78）", "README watch version matches manifest");
         assertContains(readme, "2.7.14（versionCode 59）", "README phone version matches manifest");
         assertContains(readme, "picklewatch-watch-x3.apk", "README X3 artifact matches build");
         assertNotContains(buildScript, "picklewatch-watch-square.apk", "retired square build removed");

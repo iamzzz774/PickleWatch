@@ -2,7 +2,7 @@
 set -eu
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 SDK_ROOT=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}
-OUT=${1:-$ROOT_DIR/evidence/ble-batch-1.6.23-2.7.14}
+OUT=${1:-$ROOT_DIR/evidence/ble-batch-1.6.25-2.7.14}
 mkdir -p "$OUT"
 "$ROOT_DIR/scripts/verify_watch_release.sh" "$ROOT_DIR/dist/picklewatch-watch-x3.apk" "$OUT/watch"
 python3 - "$ROOT_DIR" "$SDK_ROOT/build-tools/35.0.0" "$OUT" <<'PY'
@@ -12,7 +12,7 @@ root,bt,out=map(Path,sys.argv[1:])
 expected_cert='57dc4e8b6ff25c947eedab301d77c4be3b5bbd03602d2ef4aec79d8df46e96ad'
 artifacts=[]
 for filename,package,version,code,source_list in [
-    ('picklewatch-watch-x3.apk','com.iamzz.picklewatch','1.6.23','76','build/apk-x3/sources.list'),
+    ('picklewatch-watch-x3.apk','com.iamzz.picklewatch','1.6.25','78','build/apk-x3/sources.list'),
     ('picklewatch-phone-v2.7.14.apk','com.iamzz.picklewatch.phone','2.7.14','59','build/phone-apk/sources.list')]:
     apk=root/'dist'/filename
     def run(*args): return subprocess.check_output([str(x) for x in args],text=True,stderr=subprocess.STDOUT)

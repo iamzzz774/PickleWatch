@@ -44,6 +44,7 @@ public final class WatchRoundPages {
                 new Cell("settings", DARK, t("⚙", 24, WHITE, false)).oval()
                         .describe("设置左右手、系统蓝牙配对和运动记录")));
         s.pullToSync = !syncing;
+        s.homeSyncing = syncing;
         s.accessibilityStatus = (syncing ? "同步中" : "首页，下拉松手同步全部运动记录")
                 + "，待同步 " + Math.max(0, pending) + " 条";
         s.focus = 2;
@@ -178,9 +179,10 @@ public final class WatchRoundPages {
     }
     public static Scene summary(boolean saved, String[][] stats, String syncStatus, String syncLabel, boolean enabled) {
         Scene s = workoutSummary("summary", saved ? "本局已保存" : "本局总结", stats);
-        s.add(row("BLE status", 32, label(syncStatus, 12, MUTED)));
-        s.add(row("sync action", 48, action("sync", syncLabel, false).enabled(enabled)));
-        s.add(row("summary final actions", 48, action("home", "主页", false), action("again", "新一局", true)));
+        // Put every operation immediately after the heading, ahead of the statistics.
+        s.rows.add(1, row("summary final actions", 48, action("home", "主页", false), action("again", "新一局", true)));
+        s.rows.add(2, row("sync action", 48, action("sync", syncLabel, false).enabled(enabled)));
+        s.rows.add(3, row("BLE status", 32, label(syncStatus, 12, MUTED)));
         return s;
     }
     public static Scene historyDetail(String[][] stats, String date, boolean syncing) {
