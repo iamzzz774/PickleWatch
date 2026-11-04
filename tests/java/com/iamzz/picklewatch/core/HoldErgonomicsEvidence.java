@@ -22,7 +22,7 @@ public final class HoldErgonomicsEvidence {
             if(config[0]!=233 || config[1]!=1) render("end-choices-scrolled"+suffix,WatchRoundPages.end("11","9",false),config,Double.POSITIVE_INFINITY,"",0);
             render("controls-next-progress"+suffix,WatchRoundPages.controls(false,"16:42"),config,Double.NaN,"next",.6);
             render("controls-end-armed"+suffix,WatchRoundPages.controls(false,"16:42"),config,Double.NaN,"end",1);
-            Scene summary=WatchRoundPages.summary(true,stats,"本局尚未同步","同步手机",true);
+            Scene summary=WatchRoundPages.summary(true,stats);
             Scene history=WatchRoundPages.historyDetail(stats,"10-15 16:42",false);
             for(Scene scene:new Scene[]{summary,history}) {
                 String name=scene.name.replace(' ','-');

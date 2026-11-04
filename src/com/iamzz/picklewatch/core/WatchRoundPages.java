@@ -83,7 +83,7 @@ public final class WatchRoundPages {
         s.accessibilityStatus=(d.hrRing==null?"":d.hrRing.description())+WorkoutStatusArcs.legend(d.status);
         s.deviceClock=d.clock;s.battery=d.battery;
         s.footer = d.clock==null?nav(0):new Row("clock battery page dots",32,90,
-            new Cell("",0,t(d.clock+"  ▱ "+d.battery,8,WHITE,false),t("● ○",8,MUTED,false))
+            new Cell("",0,t(d.clock+" ▱ "+d.battery,9,WHITE,false),t("● ○",8,MUTED,false))
                 .describe("本地时间 "+d.clock+"，电池 "+d.battery+"；页码指示"));
         return s;
     }
@@ -177,12 +177,10 @@ public final class WatchRoundPages {
         s.accessibilityStatus="拍速为腕部模型估算的拍头速度，不是球速或雷达测速。腕部分类、回合与热量均为估算。";
         return s;
     }
-    public static Scene summary(boolean saved, String[][] stats, String syncStatus, String syncLabel, boolean enabled) {
+    public static Scene summary(boolean saved, String[][] stats) {
         Scene s = workoutSummary("summary", saved ? "本局已保存" : "本局总结", stats);
         // Put every operation immediately after the heading, ahead of the statistics.
         s.rows.add(1, row("summary final actions", 48, action("home", "主页", false), action("again", "新一局", true)));
-        s.rows.add(2, row("sync action", 48, action("sync", syncLabel, false).enabled(enabled)));
-        s.rows.add(3, row("BLE status", 32, label(syncStatus, 12, MUTED)));
         return s;
     }
     public static Scene historyDetail(String[][] stats, String date, boolean syncing) {

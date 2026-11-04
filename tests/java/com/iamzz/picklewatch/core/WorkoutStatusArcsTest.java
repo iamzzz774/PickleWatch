@@ -30,13 +30,16 @@ public final class WorkoutStatusArcsTest {
             String source=new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(System.getProperty("picklewatch.root"),"src/com/iamzz/picklewatch/MainActivity.java")),java.nio.charset.StandardCharsets.UTF_8);
             check(source.contains("Intent.ACTION_BATTERY_CHANGED")&&source.contains("BatteryManager.EXTRA_LEVEL")&&source.contains("unregisterReceiver(batteryReceiver)")&&source.contains("System.currentTimeMillis(), TimeZone.getDefault()")&&source.contains("d.battery = actualBattery"),"real production time/battery lifecycle source");
         }catch(java.io.IOException e){throw new AssertionError(e);}
-        for(double size:new double[]{180,233,300}) {
-            WatchRoundPages.Live d=new WatchRoundPages.Live();d.clock="23:59";d.battery="100%";d.timer="00:18:42";d.heart="138 bpm";d.scoreUs="11";d.scoreOpponent="9";
+        for(double size:new double[]{180,233,300})
+        for(String battery:new String[]{"0%","100%","50% ⚡","--%"}) {
+            WatchRoundPages.Live d=new WatchRoundPages.Live();d.clock="23:59";d.battery=battery;d.timer="00:18:42";d.heart="138 bpm";d.scoreUs="11";d.scoreOpponent="9";
             d.total="128";d.cadence="27.8";d.intensity="12.3";d.speed="58";
             d.status=create(Phase.RECORDING,true,true,true,true,true,true);
             d.hrRing=HeartRateZoneRing.create(138,1,1,true,Phase.RECORDING);
             Scene scene=WatchRoundPages.active(d);
             check(scene.rows.size()==4,"no bottom sensor logos");
+            check(scene.footer.cells[0].texts.get(0).size==9,"clock and battery one step larger");
+            check(scene.footer.cells[0].texts.get(1).size==8,"page dots unchanged");
             for(Row row:scene.rows)for(Cell c:row.cells)for(Text t:c.texts)for(char v:t.value.toCharArray())check(v<'\ue000'||v>'\ue005',"no sensor glyphs");
             RoundRasterSurface raster=new RoundRasterSurface(size,size,2,1);
             Frame f=RoundScreen.layout(scene,size,size,raster,Double.NaN);
@@ -59,7 +62,7 @@ public final class WorkoutStatusArcsTest {
                 }
             RoundScreen.draw(f,raster,"",0);
             check(raster.image.getRGB(0,0)==0xff000000,"no edge bleed");
-            if(size==233)check(f.maxScroll==0&&f.concealed.isEmpty(),"normal one-screen dashboard");
+            if(size==233)check(f.maxScroll==0&&f.concealed.isEmpty(),"normal one-screen dashboard battery="+battery+" maxScroll="+f.maxScroll+" concealed="+f.concealed);
             raster.dispose();
         }
         System.out.println("WorkoutStatusArcsTest PASS 192 combinations + freshness + production geometry/no logos/one-screen");

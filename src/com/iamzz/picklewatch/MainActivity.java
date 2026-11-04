@@ -272,7 +272,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onResume() {
         super.onResume();
-        if (getClass() == MainActivity.class && "OWW261".equalsIgnoreCase(Build.MODEL)
+        if (getClass() == MainActivity.class && com.iamzz.picklewatch.core.WatchWorkoutHostPolicy.requiresProtectedHost(Build.MODEL)
                 && WorkoutActivity.resumeExistingWorkout(this)) return;
         handler.removeCallbacks(restoreWorkoutPageRunnable);
         applyImmersiveMode();
@@ -726,7 +726,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (state != AppState.IDLE) {
             return;
         }
-        if ("OWW261".equalsIgnoreCase(Build.MODEL) && !(this instanceof WorkoutActivity)) {
+        if (com.iamzz.picklewatch.core.WatchWorkoutHostPolicy.requiresProtectedHost(Build.MODEL) && !(this instanceof WorkoutActivity)) {
             startActivity(WorkoutProtectionService.protectedActivityIntent(this));
             return;
         }
@@ -1747,28 +1747,6 @@ public class MainActivity extends Activity implements SensorEventListener {
                 WatchUiFormat.compactDecimal(metrics.getEstimatedCalories(now))),
                 14, false);
 
-        syncStatusText = text("", 12, COLOR_TEXT, Gravity.CENTER);
-        syncStatusText.setSingleLine(true);
-        syncStatusText.setBackgroundResource(R.drawable.bg_secondary);
-        LinearLayout.LayoutParams statusParams = fullWidthWithMargins(0, 0, 0, 6);
-        statusParams.height = dp(32);
-        content.addView(syncStatusText, statusParams);
-
-        retrySyncButton = actionButton("同步手机", false);
-        retrySyncButton.setContentDescription("通过蓝牙把本局汇总同步到手机");
-        retrySyncButton.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View view) {
-                requestSessionSync(false);
-            }
-        });
-        retrySyncButton.setMinHeight(0);
-        retrySyncButton.setTextSize(15);
-        retrySyncButton.setSingleLine(true);
-        LinearLayout.LayoutParams syncParams = fullWidthWithMargins(0, 0, 0, 7);
-        syncParams.height = dp(46);
-        content.addView(retrySyncButton, syncParams);
-
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setGravity(Gravity.CENTER);
@@ -2739,7 +2717,6 @@ public class MainActivity extends Activity implements SensorEventListener {
         } else if ("end".equals(id)) confirmEndSaveChoice();
         else if ("home".equals(id)) startNewSession();
         else if ("again".equals(id)) startNextGame();
-        else if ("sync".equals(id)) requestSessionSync(false);
         else if ("sync_all".equals(id)) requestBatchSync();
         else if (id.startsWith("record:") && historyVisible && state == AppState.IDLE && !batchSyncing) {
             String recordId = id.substring(7);
@@ -2832,19 +2809,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 {"最高心率", heartValue(metrics.getMaxHeartRate()) + " bpm"},
                 {"估算热量", WatchUiFormat.compactDecimal(metrics.getEstimatedCalories(now)) + " kcal"}
         };
-        String status, label;
-        boolean enabled;
-        switch (syncUiState) {
-            case SYNCING: status = "正在同步…"; label = "正在同步…"; enabled = false; break;
-            case SUCCESS: status = "已同步并清理"; label = "已同步"; enabled = false; break;
-            case CLEANUP_FAILED: status = "已同步 · 清理失败"; label = "重试清理"; enabled = true; break;
-            case FAILED: status = lastSyncFailure.isEmpty() ? "未同步 · 请检查手机" : lastSyncFailure; label = "重试同步"; enabled = true; break;
-            case PAIRING_REQUIRED: status = "蓝牙认证不可用"; label = "不可用"; enabled = false; break;
-            default:
-                status = "本局尚未同步"; label = "同步手机";
-                enabled = sessionStore != null && sessionStore.getJsonFile().isFile();
-        }
-        setRoundPage(WatchRoundPages.summary(lastSessionSaved, stats, status, label, enabled));
+        setRoundPage(WatchRoundPages.summary(lastSessionSaved, stats));
     }
 
     private void renderRoundHistory() {
@@ -3065,9 +3030,9 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @SuppressWarnings("deprecation")
     private void acquireWorkoutScreenWakeLock() {
-        // X3's dedicated workout host also needs screen protection: its firmware
-        // forcibly drops CPU-only locks on display-off. Never hold this on Home.
-        if (!("OWW261".equalsIgnoreCase(Build.MODEL) && this instanceof WorkoutActivity)) {
+        // Verified X2/X3 models share the app-owned workout host and screen lock.
+        // Preserve the tested X3 path; never hold this protection on Home.
+        if (!(com.iamzz.picklewatch.core.WatchWorkoutHostPolicy.requiresProtectedHost(Build.MODEL) && this instanceof WorkoutActivity)) {
             return;
         }
         if (workoutScreenWakeLock == null) {

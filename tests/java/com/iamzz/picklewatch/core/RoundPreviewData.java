@@ -39,11 +39,8 @@ public final class RoundPreviewData {
             {"正手", d.total}, {"反手", d.total}, {"其他", d.total},
             {"平均心率", "240 bpm"}, {"最高心率", "240 bpm"}, {"估算热量", d.total + " kcal"}
         };
-        String[] status = {"本局尚未同步", "正在同步…", "已同步并清理", "已同步 · 清理失败",
-                "未同步 · 请检查手机", "蓝牙认证不可用"};
-        String[] actions = {"同步手机", "正在同步…", "已同步", "重试清理", "重试同步", "不可用"};
-        for (int i = 0; i < status.length; i++) list.add(WatchRoundPages.summary(i != 4,
-                stats, status[i], actions[i], i == 0 || i == 3 || i == 4));
+        list.add(WatchRoundPages.summary(true,stats));
+        list.add(WatchRoundPages.summary(false,stats));
         List<WatchRoundPages.HistoryEntry> entries = new ArrayList<WatchRoundPages.HistoryEntry>();
         list.add(WatchRoundPages.history(entries, "暂无未同步记录", "同步全部", false));
         for (int i = 0; i < 4; i++) entries.add(new WatchRoundPages.HistoryEntry("fixture-" + i,

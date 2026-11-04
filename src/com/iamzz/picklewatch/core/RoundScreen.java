@@ -476,14 +476,14 @@ public final class RoundScreen {
         double scale = Math.min(circle.width,circle.height) / 233.0;
         // Enlarge the score rectangles while preserving the bottom clock and
         // page markers in the heart-rate ring's opening.
-        double[] ys = {40*scale,64*scale,145*scale,169*scale};
+        double[] ys = {40*scale,64*scale,144*scale,167*scale};
         double[] hs = {22*scale,80*scale,23*scale,23*scale};
         for(int i=0;i<scene.rows.size();i++) {
             Row row=scene.rows.get(i);
             double w=Math.min(row.maxWidth,circle.chord(ys[i],ys[i]+hs[i]));
             if(!targetsFit(row,w) || compactNeeded(row,w,surface)>hs[i]+.001) return null;
         }
-        double ft=194*scale, fh=24*scale;
+        double ft=190*scale, fh=27*scale;
         if(compactNeeded(scene.footer,Math.min(scene.footer.maxWidth,circle.chord(ft,ft+fh)),surface)>fh) return null;
         return new Plan(circle,scene.rows,hs,ys,new double[4],0,circle.height,0,0,scene.footer,ft,fh);
     }

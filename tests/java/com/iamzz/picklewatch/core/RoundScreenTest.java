@@ -39,15 +39,15 @@ public final class RoundScreenTest {
                 + " glyphs=" + glyphs + " (all row corners/text bboxes, 48dp targets, hit centers, every source/action reachable)");
     }
     private static void summaryActionsFirst() {
-        for (boolean saved : new boolean[]{false, true})
-        for (boolean enabled : new boolean[]{false, true}) {
+        for (boolean saved : new boolean[]{false, true}) {
             Scene page = WatchRoundPages.summary(saved, new String[][]{
-                {"比分", "11 : 3"}, {"运动时长", "03:41"}, {"挥拍", "128 次"}},
-                enabled ? "本局尚未同步" : "正在同步…", enabled ? "同步手机" : "正在同步…", enabled);
+                {"比分", "11 : 3"}, {"运动时长", "03:41"}, {"挥拍", "128 次"}});
             check(page.rows.get(1).name.equals("summary final actions"), "Home/new game immediately below summary title");
-            check(page.rows.get(2).name.equals("sync action"), "sync action before all stats");
-            check(page.rows.get(3).name.equals("BLE status"), "sync status follows buttons, not before");
-            check(page.rows.get(4).name.equals("summary stat 0"), "score and every original stat retained after controls");
+            check(page.rows.get(2).name.equals("summary stat 0"), "score immediately follows Home/new game, no sync status/button");
+            Set<String> actions = new HashSet<String>();
+            for (Row row:page.rows) for (Cell c:row.cells) if(c.actionable()) actions.add(c.id);
+            check(actions.equals(new HashSet<String>(java.util.Arrays.asList("home","again"))),
+                    "summary has only Home/new game, no sync action in any state");
             RoundRasterSurface raster = new RoundRasterSurface(233,233,2,1);
             Frame frame = RoundScreen.layout(page,233,233,raster,Double.NaN);
             Set<String> visible = new HashSet<String>();
@@ -59,11 +59,11 @@ public final class RoundScreenTest {
                 check(c.cell.enabled ? hit!=null && hit.cell.id.equals(c.cell.id) : hit==null,
                     "summary button enabled state and actual hit center preserved: "+c.cell.id);
             }
-            check(visible.containsAll(java.util.Arrays.asList("home","again","sync")),
-                "all three summary buttons must be visible immediately on normal X3");
+            check(visible.equals(new HashSet<String>(java.util.Arrays.asList("home","again"))),
+                "only Home/new game must be visible immediately on normal X3");
             raster.dispose();
         }
-        System.out.println("SummaryActionsFirst PASS saved/unsaved, sync idle/busy; all buttons initial viewport before stats");
+        System.out.println("SummaryActionsFirst PASS saved/unsaved; Home/new game only, no summary sync/status; first viewport before stats");
     }
     private static void compactEnd() {
         RoundRasterSurface s = new RoundRasterSurface(233,233,2,1);
@@ -95,7 +95,7 @@ public final class RoundScreenTest {
             }
             String activity=new String(java.nio.file.Files.readAllBytes(root.resolve("src/com/iamzz/picklewatch/MainActivity.java")),java.nio.charset.StandardCharsets.UTF_8);
             check(activity.contains("case SUMMARY:\n                renderSummary();"),"post-end summary routing changed");
-            check(activity.contains("setRoundPage(WatchRoundPages.summary(lastSessionSaved, stats, status, label, enabled));"),"actual summary factory disconnected");
+            check(activity.contains("setRoundPage(WatchRoundPages.summary(lastSessionSaved, stats));"),"actual summary factory disconnected");
             check(activity.contains("state = AppState.SUMMARY;"),"post-end summary state missing");
             check(activity.contains("if (roundLayout) { showRoundEndChoice(); return; }") && activity.contains("WatchRoundPages.end("),"end must use compact round renderer, not legacy dialog");
             check(activity.contains("else showRoundHistoryDetail(r);") && activity.contains("WatchRoundPages.historyDetail(stats,"),"pending record tap must open shared detail factory");
@@ -115,7 +115,7 @@ public final class RoundScreenTest {
                 pages.add(WatchRoundPages.summary(saved,new String[][]{
                     {"比分",score},{"运动时长","2562047788:59:59"},
                     {"长数据","正手 2147483647 反手 2147483647 其他 2147483647 最长回合 2147483647"},
-                    {"估算热量","999999999999.99 kcal"}},"未同步 · 请检查手机","重试同步",true));
+                    {"估算热量","999999999999.99 kcal"}}));
             for(Scene page:pages) {
                 Plan plan=RoundScreen.prepare(page,size,size,surface);
                 Frame initial=plan.frame(surface,0);

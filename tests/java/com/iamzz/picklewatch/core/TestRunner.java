@@ -10,6 +10,7 @@ public final class TestRunner {
         SessionRecordJsonTest.runAll();
         WorkoutFlowPolicyTest.runAll();
         ManualSyncPolicyTest.runAll();
+        WatchWorkoutHostPolicyTest.runAll();
         RoundBackPolicyTest.runAll();
         HomePullSyncTest.runAll();
         HomeSyncFeedbackTest.runAll();

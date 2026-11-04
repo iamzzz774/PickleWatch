@@ -5,7 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import java.lang.ref.WeakReference;
 
-/** App-owned X3 workout host; OEM screen-off return timeout is scoped here only. */
+/** App-owned X2/X3 workout host; OEM screen-off return timeout is scoped here only. */
 public final class WorkoutActivity extends MainActivity {
     private static WeakReference<WorkoutActivity> current = new WeakReference<>(null);
 

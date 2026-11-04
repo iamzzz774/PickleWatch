@@ -4,7 +4,7 @@ ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 SDK_ROOT=${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/Library/Android/sdk}}
 BT="$SDK_ROOT/build-tools/35.0.0"
 APK="${1:-$ROOT_DIR/dist/picklewatch-watch-x3.apk}"
-OUT="${2:-$ROOT_DIR/evidence/round-1.6.25}"
+OUT="${2:-$ROOT_DIR/evidence/round-1.6.28}"
 mkdir -p "$OUT"
 "$BT/apksigner" verify --verbose --print-certs "$APK" > "$OUT/release-signature.txt"
 "$BT/aapt2" dump badging "$APK" > "$OUT/release-badging.txt"
@@ -22,7 +22,7 @@ import hashlib,re,sys,zipfile
 root=Path(sys.argv[1]);apk=Path(sys.argv[2]);out=Path(sys.argv[3])
 badging=(out/'release-badging.txt').read_text()
 assert "name='com.iamzz.picklewatch'" in badging
-assert "versionCode='78'" in badging and "versionName='1.6.25'" in badging
+assert "versionCode='81'" in badging and "versionName='1.6.28'" in badging
 assert 'application-debuggable' not in badging
 manifest=(out/'release-manifest-tree.txt').read_text()
 assert re.search(r'android:debuggable.*(?:\(type 0x12\)0x0\b|=false\b)',manifest), 'debuggable must be explicitly false'
@@ -45,7 +45,7 @@ assert '/tests/' not in sources and '/phone/' not in sources
 sha=hashlib.sha256(apk.read_bytes()).hexdigest()
 (out/'APK-SHA256.txt').write_text(f'{sha}  dist/picklewatch-watch-x3.apk\n')
 (out/'release-verification.txt').write_text(
-    'PASS package com.iamzz.picklewatch / version 1.6.25 / code 78\n'
+    'PASS package com.iamzz.picklewatch / version 1.6.28 / code 81\n'
     'PASS android:debuggable=false; application-debuggable absent\n'
     f'PASS apksigner verify; stable certificate SHA-256 {cert}\n'
     f'PASS ZIP CRCs / unique entries ({entries}) / zipalign 4\n'
