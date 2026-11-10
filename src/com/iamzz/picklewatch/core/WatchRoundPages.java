@@ -83,7 +83,7 @@ public final class WatchRoundPages {
         s.accessibilityStatus=(d.hrRing==null?"":d.hrRing.description())+WorkoutStatusArcs.legend(d.status);
         s.deviceClock=d.clock;s.battery=d.battery;
         s.footer = d.clock==null?nav(0):new Row("clock battery page dots",32,90,
-            new Cell("",0,t(d.clock+" ▱ "+d.battery,9,WHITE,false),t("● ○",8,MUTED,false))
+            new Cell("",0,t(d.clock+" ▱ "+d.battery,10,WHITE,false),t("● ○",8,MUTED,false))
                 .describe("本地时间 "+d.clock+"，电池 "+d.battery+"；页码指示"));
         return s;
     }

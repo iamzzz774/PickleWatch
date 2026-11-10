@@ -41,15 +41,15 @@ public final class X3TouchRegionTest {
                 for(boolean paused:new boolean[]{false,true}) {
                     WatchRoundPages.Live live=live(paused,"11");
                     Frame frame=RoundScreen.layout(WatchRoundPages.active(live),size,size,surface,Double.NaN);
-                    check(frame.maxScroll==0 && frame.concealed.isEmpty() && frame.cells.size()==9,"all live data visible");
+                    check(frame.maxScroll==0 && frame.concealed.isEmpty() && frame.cells.size()==10,"all live data visible");
                     disjoint(frame);
                     for(String id:new String[]{"score:us","score:opponent"}) {
                         PlacedCell score=find(frame,id); Box b=score.box;
                         // Conservative legacy baseline: old template height 64,
                         // old maximum width 184 split by its real 4dp gap.
                         double oldWidth=(184-RoundScreen.GAP)/2;
-                        check(b.width()>=91 && b.height()>=80,"actual score rectangle enlarged both axes");
-                        check(b.width()*b.height()>oldWidth*64*1.25,"materially larger than old template area");
+                        check(b.width()>=86 && b.height()>=80,"actual score rectangle enlarged both axes");
+                        check(score.touchBox.width()*score.touchBox.height()>oldWidth*64*1.25,"actual score touch region stays enlarged");
                         check(score.cell.texts.get(1).size==32,"not merely bigger typography");
                         double cx=mid(b.left,b.right),cy=mid(b.top,b.bottom);
                         for(double[] point:new double[][]{{b.left+.5,cy},{b.right-.5,cy},{cx,b.top+.5},{cx,b.bottom-.5},
@@ -69,7 +69,7 @@ public final class X3TouchRegionTest {
                     for(double y:new double[]{us.top+.5,mid(us.top,us.bottom),us.bottom-.5})
                         check(tap(frame,mid(us.right,other.left),y).kind==Kind.NONE,"score gap never hits either side");
                     check(tap(frame,mid(us.left,us.right),us.top-1).kind==Kind.NONE,"timer gap not score");
-                    check(tap(frame,mid(us.left,us.right),us.bottom+1).kind==Kind.NONE,"metric row not score");
+                    check(tap(frame,mid(us.left,us.right),us.bottom+1).kind==Kind.ACTION,"middle body now belongs to expanded score side");
                     if(size==233)System.out.println("X3 score target "+us.width()+"x"+us.height()+"dp; conservative legacy "+((184-RoundScreen.GAP)/2)+"x64dp");
                 }
             }

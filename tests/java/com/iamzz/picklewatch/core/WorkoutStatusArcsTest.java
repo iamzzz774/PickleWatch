@@ -38,12 +38,27 @@ public final class WorkoutStatusArcsTest {
             d.hrRing=HeartRateZoneRing.create(138,1,1,true,Phase.RECORDING);
             Scene scene=WatchRoundPages.active(d);
             check(scene.rows.size()==4,"no bottom sensor logos");
-            check(scene.footer.cells[0].texts.get(0).size==9,"clock and battery one step larger");
+            check(scene.footer.cells[0].texts.get(0).size==10,"clock and battery one step larger");
             check(scene.footer.cells[0].texts.get(1).size==8,"page dots unchanged");
             for(Row row:scene.rows)for(Cell c:row.cells)for(Text t:c.texts)for(char v:t.value.toCharArray())check(v<'\ue000'||v>'\ue005',"no sensor glyphs");
             RoundRasterSurface raster=new RoundRasterSurface(size,size,2,1);
             Frame f=RoundScreen.layout(scene,size,size,raster,Double.NaN);
             check(f.status==d.status && f.hrRing==d.hrRing,"production frame sensor metadata and HR ring");
+            if(size==233) {
+                PlacedCell clock=null,dots=null,lastMetric=null,timer=null;
+                for(PlacedCell c:f.cells) {
+                    if(c.key.equals("clock battery page dots#0"))clock=c;
+                    if(c.key.equals("clock battery page dots indicator#0"))dots=c;
+                    if(c.key.equals("intensity/speed#0"))lastMetric=c;
+                    if(c.key.equals("timer/heart#0"))timer=c;
+                }
+                check(clock!=null && dots!=null && clock!=dots,"footer lines independently circle-measured");
+                check(clock.box.top>=192 && dots.box.top>=208,"clock and indicator move down");
+                check(lastMetric!=null && clock.box.top-lastMetric.box.bottom>=6,"breathing room below metrics");
+                check(timer!=null && timer.box.top<40,"upper blank space reduced");
+                check(clock.box.width()>dots.box.width(),"wide clock does not inherit narrow lower dot chord");
+                check(clock.glyphs.get(0).style.size==10 && dots.glyphs.get(0).style.size==8,"clock larger, dots unchanged");
+            }
             double radius=size/2-3,inner=radius-1;
             for(PlacedCell c:f.cells)for(double x:new double[]{c.box.left,c.box.right})for(double y:new double[]{c.box.top,c.box.bottom})
                 check(Math.hypot(x-f.circle.cx,y-f.circle.cy)<inner-3,"ring clear of glyphs and touch rectangles");

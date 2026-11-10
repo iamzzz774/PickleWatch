@@ -20,6 +20,7 @@ public final class TestRunner {
         HeartRateZoneRingTest.runAll();
         RoundScreenTest.runAll();
         RoundInteractionTest.runAll();
+        ScoreSideTouchTest.runAll();
         WorkoutSummaryDisplayTest.runAll();
         HoldCompletionPolicyTest.runAll();
         try {

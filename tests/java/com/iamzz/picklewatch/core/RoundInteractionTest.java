@@ -66,7 +66,7 @@ public final class RoundInteractionTest {
                         if(cell.key.equals("intensity/speed#0"))lower=cell;
                     }
                     check(upper!=null && lower!=null && upper.box.width()>lower.box.width(),"circle narrows lower metrics");
-                    check(initial.cells.size() == 9, "all essential cells and dots concurrently visible");
+                    check(initial.cells.size() == 10, "all essential cells and dots concurrently visible");
                 }
                 WatchRoundPages.Live details = new WatchRoundPages.Live();
                 details.clock="23:59";details.details="最快 123km/h · 回合 9";details.classes="正 62  反 53  其他 13";

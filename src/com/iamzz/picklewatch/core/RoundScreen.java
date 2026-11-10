@@ -109,12 +109,14 @@ public final class RoundScreen {
         public final Cell cell;
         public final String key;
         public final Box box;
+        /** Actual touch bounds may exceed read-only paint bounds; Frame clips to circle. */
+        public Box touchBox;
         public final List<Glyph> glyphs;
         PlacedCell(Cell cell, Box box, List<Glyph> glyphs, String key) {
-            this.key = key; this.cell = cell; this.box = box; this.glyphs = glyphs;
+            this.key = key; this.cell = cell; this.box = box; this.touchBox = box; this.glyphs = glyphs;
         }
         public boolean contains(double x, double y) {
-            if (!box.contains(x, y)) return false;
+            if (!touchBox.contains(x, y)) return false;
             if (!cell.oval) return true;
             double rx = box.width() / 2, ry = box.height() / 2;
             return Math.pow((x - (box.left + rx)) / rx, 2)
@@ -257,7 +259,7 @@ public final class RoundScreen {
         }
     }
     public static final class Plan {
-        private boolean stableViewport;
+        private boolean stableViewport, splitClockFooter;
         public String deviceClock, battery;
         public WorkoutStatusArcs.Segment[] status;
         public HeartRateZoneRing hrRing;
@@ -312,11 +314,35 @@ public final class RoundScreen {
             }
             if (footer != null) {
                 int start = frame.cells.size();
-                place(footer, circle.row(footerTop, footerTop + footerHeight, footer.maxWidth), surface, frame, (maxScroll == 0 || footerHeight == 20 || footerHeight == 32 || footer.name.equals("page dots")));
+                if (splitClockFooter) {
+                    double divide=footerTop+footerHeight*16/30;
+                    Row clock=clockFooterLine(footer,0), dots=clockFooterLine(footer,1);
+                    place(clock,circle.row(footerTop,divide,clock.maxWidth),surface,frame,true);
+                    place(dots,circle.row(divide,footerTop+footerHeight,dots.maxWidth),surface,frame,true);
+                } else place(footer, circle.row(footerTop, footerTop + footerHeight, footer.maxWidth), surface, frame, (maxScroll == 0 || footerHeight == 20 || footerHeight == 32 || footer.name.equals("page dots")));
                 frame.pinnedCells.addAll(frame.cells.subList(start, frame.cells.size()));
             }
+            expandScoreTouchRegions(frame);
             return frame;
         }
+    }
+    private static void expandScoreTouchRegions(Frame frame) {
+        // Only the fixed workout dashboard. Never extend a scrolling fallback.
+        if (frame.maxScroll != 0 || frame.deviceClock == null) return;
+        PlacedCell us=null, opponent=null, footer=null;
+        for (PlacedCell c:frame.cells) {
+            if ("score:us".equals(c.cell.id)) us=c;
+            else if ("score:opponent".equals(c.cell.id)) opponent=c;
+            else if (c.key.equals("clock battery page dots#0")) footer=c;
+            else if (c.cell.actionable()) return;
+        }
+        if (us==null || opponent==null || footer==null) return;
+        double top=Math.max(us.box.top,opponent.box.top);
+        double bottom=footer.box.top-2;
+        if (bottom < us.box.bottom || bottom < opponent.box.bottom) return;
+        double cx=frame.circle.cx, radius=frame.circle.radius;
+        us.touchBox=new Box(cx-radius,top,cx-GAP/2,bottom);
+        opponent.touchBox=new Box(cx+GAP/2,top,cx+radius,bottom);
     }
     public static Frame layout(Scene scene, double width, double height, Surface surface, double requestedScroll) {
         return prepare(scene, width, height, surface).frame(surface, requestedScroll);
@@ -476,16 +502,28 @@ public final class RoundScreen {
         double scale = Math.min(circle.width,circle.height) / 233.0;
         // Enlarge the score rectangles while preserving the bottom clock and
         // page markers in the heart-rate ring's opening.
-        double[] ys = {40*scale,64*scale,144*scale,167*scale};
+        double[] ys = {36*scale,58*scale,138*scale,161*scale};
         double[] hs = {22*scale,80*scale,23*scale,23*scale};
         for(int i=0;i<scene.rows.size();i++) {
             Row row=scene.rows.get(i);
             double w=Math.min(row.maxWidth,circle.chord(ys[i],ys[i]+hs[i]));
             if(!targetsFit(row,w) || compactNeeded(row,w,surface)>hs[i]+.001) return null;
         }
-        double ft=190*scale, fh=27*scale;
-        if(compactNeeded(scene.footer,Math.min(scene.footer.maxWidth,circle.chord(ft,ft+fh)),surface)>fh) return null;
-        return new Plan(circle,scene.rows,hs,ys,new double[4],0,circle.height,0,0,scene.footer,ft,fh);
+        double ft=192*scale, fh=30*scale;
+        boolean split="clock battery page dots".equals(scene.footer.name);
+        if (split) {
+            double divide=ft+16*scale;
+            Row clock=clockFooterLine(scene.footer,0), dots=clockFooterLine(scene.footer,1);
+            if(compactNeeded(clock,Math.min(clock.maxWidth,circle.chord(ft,divide)),surface)>16*scale+.001
+                    || compactNeeded(dots,Math.min(dots.maxWidth,circle.chord(divide,ft+fh)),surface)>14*scale+.001) return null;
+        } else if(compactNeeded(scene.footer,Math.min(scene.footer.maxWidth,circle.chord(ft,ft+fh)),surface)>fh) return null;
+        Plan plan=new Plan(circle,scene.rows,hs,ys,new double[4],0,circle.height,0,0,scene.footer,ft,fh);
+        plan.splitClockFooter=split;
+        return plan;
+    }
+    private static Row clockFooterLine(Row footer,int line) {
+        return new Row(line==0?footer.name:footer.name+" indicator",0,line==0?104:38,
+            new Cell("",0,footer.cells[0].texts.get(line)).describe(line==0?footer.cells[0].description:"页码指示"));
     }
     private static Plan home(Scene scene,RoundGeometry circle,Surface surface) {
         double scale=Math.min(circle.width,circle.height)/233.0;
