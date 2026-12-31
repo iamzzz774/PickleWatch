@@ -46,7 +46,10 @@ public final class RoundScreenView extends View implements Surface {
     private Scene scene, previousScene, banner;
     private RoundScreen.Plan bannerPlan;
     private boolean bannerConsuming;
-    private Frame frame;
+    private static final long PAGE_SLIDE_DURATION_MS = 220L;
+    private Frame frame, outgoingFrame;
+    private long slideStartedMs;
+    private int slideDirection;
     private RoundScreen.Plan plan;
     private Listener listener;
     private double scroll = Double.NaN, previousScroll;
@@ -83,6 +86,20 @@ public final class RoundScreenView extends View implements Surface {
     private void displayScene(Scene value) {
         boolean same = scene != null && scene.name.equals(value.name);
         if (same && scene.homeSyncing != value.homeSyncing) cancelGesture(false);
+        if (!same) {
+            boolean fromActive = scene != null && ("active".equals(scene.name) || "active paused".equals(scene.name));
+            boolean toActive = "active".equals(value.name) || "active paused".equals(value.name);
+            boolean fromControls = scene != null && "controls".equals(scene.name);
+            boolean toControls = "controls".equals(value.name);
+            if (frame != null && ((fromActive && toControls) || (fromControls && toActive))) {
+                outgoingFrame = frame;
+                slideStartedMs = SystemClock.uptimeMillis();
+                slideDirection = toControls ? 1 : -1;
+            } else {
+                outgoingFrame = null;
+                slideDirection = 0;
+            }
+        }
         scene = value;
         if (!same) { sceneGeneration++; scroll = Double.NaN; cancelGesture(false); }
         frame = null; plan = null;
@@ -228,7 +245,24 @@ public final class RoundScreenView extends View implements Surface {
         clip.addCircle((float) f.circle.cx * density, (float) f.circle.cy * density,
                 (float) (Math.min(f.circle.width,f.circle.height)/2) * density, Path.Direction.CW);
         canvas.clipPath(clip);
-        RoundScreen.draw(f, this, gesture.holdingId(), gesture.progress);
+        if (outgoingFrame != null && slideDirection != 0) {
+            float raw = Math.min(1f, Math.max(0f,
+                    (SystemClock.uptimeMillis() - slideStartedMs) / (float) PAGE_SLIDE_DURATION_MS));
+            float eased = 1f - (1f - raw) * (1f - raw) * (1f - raw);
+            float widthPx = getWidth();
+            int outSave = canvas.save();
+            canvas.translate(slideDirection * widthPx * eased, 0f);
+            RoundScreen.draw(outgoingFrame, this, "", 0);
+            canvas.restoreToCount(outSave);
+            int inSave = canvas.save();
+            canvas.translate(-slideDirection * widthPx * (1f - eased), 0f);
+            RoundScreen.draw(f, this, gesture.holdingId(), gesture.progress);
+            canvas.restoreToCount(inSave);
+            if (raw < 1f && isShown() && hasWindowFocus()) postInvalidateOnAnimation();
+            else { outgoingFrame = null; slideDirection = 0; }
+        } else {
+            RoundScreen.draw(f, this, gesture.holdingId(), gesture.progress);
+        }
         if (scene != null && "home".equals(scene.name) && previousScene == null) {
             long now=SystemClock.uptimeMillis();
             double pull=gesture.pullDistance();
@@ -250,7 +284,7 @@ public final class RoundScreenView extends View implements Surface {
     }
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         if (w == oldw && h == oldh) return;
-        frame = null; plan = null; banner = null; bannerPlan = null; measured.clear(); cancelGesture(false);
+        frame = null; outgoingFrame = null; slideDirection = 0; plan = null; banner = null; bannerPlan = null; measured.clear(); cancelGesture(false);
     }
     public void scrollToRow(int index) {
         Frame f = layoutFrame();
@@ -364,6 +398,7 @@ public final class RoundScreenView extends View implements Surface {
     }
     @Override public boolean performClick() { super.performClick(); return true; }
     @Override protected void onDetachedFromWindow() {
+        outgoingFrame = null; slideDirection = 0;
         cancelGesture(false); handler.removeCallbacksAndMessages(null);
         super.onDetachedFromWindow();
     }
