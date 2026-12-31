@@ -25,8 +25,8 @@ public final class WatchRoundPages {
     }
     private static Row nav(int selected) {
         return new Row("page dots", 18, 70,
-                new Cell("", 0, t(selected == 0 ? "● ○" : "○ ●", 12, ACCENT, true))
-                        .describe("页码指示；左滑进入控制页"));
+                new Cell("", 0, t(selected == 0 ? "○ ●" : "● ○", 12, ACCENT, true))
+                        .describe("页码指示；右滑进入控制页"));
     }
     public static Scene home(String clock, boolean right, int pending, double diameter) {
         return home(clock, right, pending, diameter, false);
@@ -71,7 +71,7 @@ public final class WatchRoundPages {
         Scene s = new Scene(d.paused ? "active paused" : "active");
         s.dashboard = true;
         s.focusId = "score:us";
-        s.add(new Row("timer/heart", 20, 152, label(d.timer, 14, WHITE), label(d.heart, 11, LIME)));
+        s.add(new Row("timer/heart", 20, 152, label(d.timer, 12, WHITE), label(d.heart, 11, LIME)));
         s.add(new Row("score buttons", 80, 204,
                 new Cell("score:us", 0, t("我方", 10, LIME, false), t(d.scoreUs, d.scoreUs.length() > 5 ? 14 : 32, LIME, true)).longPress()
                     .describe("我方比分 " + d.scoreUs + "，轻点加一，长按减一"),
@@ -83,7 +83,7 @@ public final class WatchRoundPages {
         s.accessibilityStatus=(d.hrRing==null?"":d.hrRing.description())+WorkoutStatusArcs.legend(d.status);
         s.deviceClock=d.clock;s.battery=d.battery;
         s.footer = d.clock==null?nav(0):new Row("clock battery page dots",32,90,
-            new Cell("",0,t(d.clock+" ▱ "+d.battery,10,WHITE,false),t("● ○",8,MUTED,false))
+            new Cell("",0,t(d.clock+" ▱ "+d.battery,10,WHITE,false),t("○ ●",8,MUTED,false))
                 .describe("本地时间 "+d.clock+"，电池 "+d.battery+"；页码指示"));
         return s;
     }

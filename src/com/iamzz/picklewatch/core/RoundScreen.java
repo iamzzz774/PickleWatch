@@ -502,8 +502,8 @@ public final class RoundScreen {
         double scale = Math.min(circle.width,circle.height) / 233.0;
         // Enlarge the score rectangles while preserving the bottom clock and
         // page markers in the heart-rate ring's opening.
-        double[] ys = {36*scale,58*scale,138*scale,161*scale};
-        double[] hs = {22*scale,80*scale,23*scale,23*scale};
+        double[] ys = {29*scale,55*scale,139*scale,162*scale};
+        double[] hs = {21*scale,84*scale,23*scale,23*scale};
         for(int i=0;i<scene.rows.size();i++) {
             Row row=scene.rows.get(i);
             double w=Math.min(row.maxWidth,circle.chord(ys[i],ys[i]+hs[i]));

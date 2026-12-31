@@ -297,7 +297,8 @@ public final class RoundScreenView extends View implements Surface {
         else if ((result.kind == Kind.SWIPE_LEFT || result.kind == Kind.SWIPE_RIGHT)
                 && scene.footer != null && listener != null) {
             // Existing in-workout data/control paging is not a Back action.
-            listener.page(result.kind == Kind.SWIPE_LEFT ? 1 : 0);
+            // Swipe right (left-to-right) opens controls; swipe left returns to data.
+            listener.page(result.kind == Kind.SWIPE_RIGHT ? 1 : 0);
         } else if (result.kind == Kind.SWIPE_RIGHT) {
             if (previousScene != null) {
                 handler.removeCallbacks(transientEnd);
