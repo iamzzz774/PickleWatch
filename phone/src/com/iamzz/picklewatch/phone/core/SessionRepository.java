@@ -8,6 +8,9 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -94,6 +97,9 @@ public final class SessionRepository {
             return target.isFile() && fileEqualsStoredJson(target, bytes)
                     ? StoreResult.ALREADY_EXISTS : StoreResult.CONFLICT;
         }
+        // An absent original starts a new record, never inheriting an orphaned edit.
+        File correction = resolve(summary.id + ".score");
+        if (correction.exists() && !correction.delete()) throw new IOException("无法清理旧比分");
         File temporary = resolve(summary.id + ".json.tmp");
         if (temporary.exists() && !temporary.delete()) {
             throw new IOException("无法清理未完成的会话文件");
@@ -134,7 +140,23 @@ public final class SessionRepository {
     private boolean deleteLocked(String sessionId) throws IOException {
         if (!isSafeSessionId(sessionId)) return false;
         File target = resolve(sessionId + ".json");
-        return !target.exists() || target.isFile() && target.delete();
+        if (target.exists() && (!target.isFile() || !target.delete())) return false;
+        deleteQuietly(resolve(sessionId + ".score"));
+        return true;
+    }
+
+    // Snapshot names only: never hold the BLE store lock across a history scan.
+    public List<String> healthIds() {
+        List<String> ids = new ArrayList<>();
+        String[] names = directory.list();
+        if (names == null) return ids;
+        for (String name : names) {
+            if (!name.endsWith(".json")) continue;
+            String id = name.substring(0, name.length() - 5);
+            if (isSafeSessionId(id)) ids.add(id);
+        }
+        Collections.sort(ids);
+        return ids;
     }
 
     public List<SessionSummary> list(long nowMs) {
@@ -153,12 +175,92 @@ public final class SessionRepository {
                 }
                 String json = readUtf8(file, MAX_SUMMARY_BYTES + 1).trim();
                 SessionSummary summary = SessionValidator.parseAndValidate(json, nowMs);
-                return sessionId.equals(summary.id) ? summary : null;
+                return sessionId.equals(summary.id) ? applyScoreCorrection(summary) : null;
             } catch (Exception ignored) {
                 return null;
             }
         }
     }
+
+    /** Keep the synced bytes immutable for BLE retry/conflict detection. */
+    public SessionSummary updateScores(SessionSummary expected, int us, int opponent, long nowMs)
+            throws IOException {
+        if (!validScore(us) || !validScore(opponent)) throw new IllegalArgumentException("invalid score");
+        synchronized (PROCESS_LOCK) {
+            SessionSummary current = expected == null ? null : find(expected.id, nowMs);
+            if (current == null || !current.rawJson.equals(expected.rawJson)
+                    || current.scoreUs != expected.scoreUs
+                    || current.scoreOpponent != expected.scoreOpponent) return null;
+            if (current.scoreUs == us && current.scoreOpponent == opponent) return current;
+            File target = resolve(current.id + ".score");
+            File pending = resolve(current.id + ".score.tmp");
+            try {
+                try (FileOutputStream output = new FileOutputStream(pending)) {
+                    output.write(scoreDigest(current));
+                    output.write((":" + us + ":" + opponent).getBytes(StandardCharsets.US_ASCII));
+                    output.getFD().sync();
+                }
+                if (!pending.renameTo(target)) throw new IOException("无法保存比分");
+            } finally {
+                deleteQuietly(pending);
+            }
+            return current.withScores(us, opponent);
+        }
+    }
+
+    private SessionSummary applyScoreCorrection(SessionSummary original) {
+        try {
+            File file = resolve(original.id + ".score");
+            if (!file.isFile() || file.length() < 36 || file.length() > 44) return original;
+            // Fixed 32-byte digest prefix binds the correction to the exact original record.
+            byte[] bytes = readScoreBytes(file);
+            if (bytes.length < 36 || !Arrays.equals(Arrays.copyOf(bytes, 32), scoreDigest(original))) return original;
+            String tail = new String(bytes, 32, bytes.length - 32, StandardCharsets.US_ASCII);
+            if (!tail.matches(":[0-9]{1,5}:[0-9]{1,5}")) return original;
+            int separator = tail.indexOf(':', 1);
+            int us = Integer.parseInt(tail.substring(1, separator));
+            int opponent = Integer.parseInt(tail.substring(separator + 1));
+            if (validScore(us) && validScore(opponent)) return original.withScores(us, opponent);
+        } catch (IOException ignored) {
+            // A missing or unreadable correction must not hide the original session.
+        }
+        return original;
+    }
+
+    private static byte[] readScoreBytes(File file) throws IOException {
+        try (FileInputStream input = new FileInputStream(file)) {
+            ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+            int value;
+            while (bytes.size() < 45 && (value = input.read()) != -1) bytes.write(value);
+            return bytes.size() > 44 ? new byte[0] : bytes.toByteArray();
+        }
+    }
+
+    private static byte[] scoreDigest(SessionSummary summary) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(summary.rawJson.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+
+    // Never replace an existing session or its phone-side edits during import.
+    StoreResult importNew(SessionSummary original, int us, int them, long now) throws IOException {
+        synchronized (PROCESS_LOCK) {
+            StoreResult result = storeLocked(original);
+            if (result != StoreResult.STORED) return result;
+            try {
+                if ((us != original.scoreUs || them != original.scoreOpponent)
+                        && updateScores(original, us, them, now) == null) throw new IOException();
+                return result;
+            } catch (IOException failure) {
+                deleteLocked(original.id);
+                throw failure;
+            }
+        }
+    }
+
+    static boolean validScore(int score) { return score >= 0 && score <= 10_000; }
 
     private List<SessionSummary> listLocked(long nowMs) {
         return listNewest(nowMs, Integer.MAX_VALUE).sessions;
@@ -191,7 +293,7 @@ public final class SessionRepository {
                 String json = readUtf8(file, MAX_SUMMARY_BYTES + 1).trim();
                 SessionSummary summary = SessionValidator.parseAndValidate(json, nowMs);
                 if ((summary.id + ".json").equals(name)) {
-                    result.add(summary);
+                    result.add(applyScoreCorrection(summary));
                 }
             } catch (Exception ignored) {
                 // A damaged private file must not prevent the healthy history from loading.

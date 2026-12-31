@@ -1,6 +1,8 @@
 package com.iamzz.picklewatch.phone;
 
 import android.app.Activity;
+import android.animation.ValueAnimator;
+import com.iamzz.picklewatch.phone.core.PhonePull;
 import android.content.Intent;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -27,19 +29,56 @@ final class PhoneUi {
     static final int TAB_STATISTICS = 2;
     static final int TAB_SETTINGS = 3;
 
-    static final int COLOR_BACKGROUND = Color.rgb(4, 5, 4);
-    static final int COLOR_SURFACE = Color.rgb(19, 28, 39);
-    static final int COLOR_SURFACE_RAISED = Color.rgb(27, 39, 53);
-    static final int COLOR_BORDER = Color.rgb(45, 63, 79);
+    static final int COLOR_BACKGROUND = Color.rgb(8, 12, 17);
+    static final int COLOR_SURFACE = Color.rgb(20, 28, 38);
+    static final int COLOR_SURFACE_RAISED = Color.rgb(32, 44, 58);
+    static final int COLOR_BORDER = Color.rgb(43, 56, 70);
     static final int COLOR_TEXT = Color.rgb(247, 251, 239);
-    static final int COLOR_MUTED = Color.rgb(169, 177, 162);
+    static final int COLOR_MUTED = Color.rgb(161, 177, 192);
     static final int COLOR_GREEN = Color.rgb(223, 255, 63);
     static final int COLOR_GREEN_PALE = Color.rgb(24, 46, 48);
     static final int COLOR_ORANGE = Color.rgb(255, 202, 58);
     static final int COLOR_ON_ACCENT = Color.rgb(12, 14, 7);
-    private static final int COLOR_NAV_INACTIVE = Color.rgb(139, 139, 139);
+    private static final int COLOR_NAV_INACTIVE = COLOR_MUTED;
 
     private PhoneUi() {}
+
+    static android.graphics.drawable.GradientDrawable surface(Activity a, int color, int radius) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(color); d.setCornerRadius(dp(a, radius));
+        return d;
+    }
+
+    static void interactive(Activity a, View v, int color, int radius) {
+        v.setStateListAnimator(null);
+        v.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x30b5c9de), surface(a, color, radius), null));
+    }
+
+    static Button action(Activity a, String label, int background, int foreground) {
+        Button b = new Button(a);
+        b.setText(label); b.setTextSize(13); b.setAllCaps(false);
+        b.setTextColor(new android.content.res.ColorStateList(
+                new int[][] {new int[]{-android.R.attr.state_enabled}, new int[0]},
+                new int[]{COLOR_MUTED, foreground}));
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setMinimumWidth(0); b.setMinWidth(0); b.setMinHeight(dp(a,48));
+        b.setPadding(dp(a,8),dp(a,5),dp(a,8),dp(a,5));
+        interactive(a,b,background == COLOR_SURFACE ? COLOR_SURFACE_RAISED : background,12);
+        return b;
+    }
+
+    static TextView section(Activity a, String label) {
+        TextView t = new TextView(a);
+        t.setText(label); t.setTextSize(15); t.setTextColor(COLOR_TEXT);
+        t.setTypeface(Typeface.DEFAULT_BOLD); t.setIncludeFontPadding(false);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        android.graphics.drawable.GradientDrawable mark = surface(a,COLOR_GREEN,2);
+        mark.setSize(dp(a,3),dp(a,13));
+        t.setCompoundDrawablesRelativeWithIntrinsicBounds(mark,null,null,null);
+        t.setCompoundDrawablePadding(dp(a,8));
+        return t;
+    }
 
     static Button detailActionButton(Activity activity, int icon, String description) {
         Button button = new DetailActionButton(activity, icon);
@@ -70,8 +109,9 @@ final class PhoneUi {
             canvas.scale(unit, unit);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(isPressed() ? COLOR_SURFACE_RAISED : COLOR_SURFACE);
-            canvas.drawCircle(0, 0, 23, paint);
-            paint.setColor(isEnabled() ? COLOR_GREEN : COLOR_MUTED);
+            canvas.drawCircle(0, 0, 16, paint);
+            canvas.scale(.82f,.82f);
+            paint.setColor(isEnabled() ? COLOR_TEXT : COLOR_MUTED);
             paint.setStrokeWidth(2);
             paint.setStrokeCap(Paint.Cap.ROUND);
             if (icon == MORE) {
@@ -104,6 +144,11 @@ final class PhoneUi {
     }
 
     static void setScrollableContent(final Activity activity, LinearLayout content, final int activeTab) {
+        setScrollableContent(activity, content, activeTab, null);
+    }
+
+    static void setScrollableContent(final Activity activity, LinearLayout content, final int activeTab,
+            final MainActivity pullTarget) {
         final LinearLayout root = new LinearLayout(activity);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(COLOR_BACKGROUND);
@@ -124,7 +169,8 @@ final class PhoneUi {
                     dp(activity, PhoneInsetGeometry.TOOLBAR_HORIZONTAL_PADDING_DP),
                     stickyHeader.getPaddingBottom());
         }
-        final ScrollView scroll = new ScrollView(activity);
+        final ScrollView scroll = pullTarget == null ? new ScrollView(activity)
+                : new PullScroll(pullTarget, (TextView) stickyHeader);
         scroll.setFillViewport(true);
         scroll.setVerticalScrollBarEnabled(false);
         scroll.setHorizontalScrollBarEnabled(false);
@@ -188,6 +234,162 @@ final class PhoneUi {
         root.requestApplyInsets();
     }
 
+    static void refreshPull(View child) {
+        for (android.view.ViewParent parent = child.getParent(); parent != null; parent = parent.getParent()) {
+            if (parent instanceof PullScroll) { ((PullScroll)parent).refreshBusy(); break; }
+        }
+    }
+
+    private static final class PullRing extends Drawable {
+        private final Paint ink = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF oval = new RectF(3,3,21,21);
+        float progress, phase;
+        boolean spinning;
+        PullRing(int size) {
+            setBounds(0,0,size,size);
+            ink.setStyle(Paint.Style.STROKE);
+            ink.setStrokeWidth(2.4f);
+            ink.setStrokeCap(Paint.Cap.ROUND);
+        }
+        @Override public void draw(Canvas c) {
+            c.save();
+            float scale = getBounds().width()/24f;
+            c.scale(scale,scale);
+            ink.setColor(COLOR_BORDER);
+            c.drawOval(oval,ink);
+            ink.setColor(COLOR_GREEN);
+            if (spinning) {
+                float span = 130f - 65f*(float)Math.cos(phase*2*Math.PI);
+                c.drawArc(oval,phase*360f-90f,span,false,ink);
+                c.drawArc(oval,phase*360f+90f,32f,false,ink);
+            } else {
+                c.drawArc(oval,-90f,PhonePull.sweep(progress),false,ink);
+                if (progress >= 1f) {
+                    c.drawLine(8,12,11,15,ink);
+                    c.drawLine(11,15,16,9,ink);
+                }
+            }
+            c.restore();
+        }
+        @Override public void setAlpha(int a) { ink.setAlpha(a); }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { ink.setColorFilter(filter); }
+        @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+    }
+
+    private static final class PullScroll extends ScrollView {
+        private final com.iamzz.picklewatch.phone.core.PhonePull gesture = new com.iamzz.picklewatch.phone.core.PhonePull();
+        private final MainActivity target;
+        private final TextView title;
+        private final float density;
+        private boolean captured, vibrated;
+        private final PullRing ring;
+        private final ValueAnimator spin = ValueAnimator.ofFloat(0f,1f);
+        private final ValueAnimator bounce = ValueAnimator.ofFloat(0f,1f);
+        private float releaseOffset;
+
+        private void label(String text, boolean show) {
+            if (!text.contentEquals(title.getText())) title.setText(text);
+            if (title.getCompoundDrawablesRelative()[0] != (show ? ring : null))
+                title.setCompoundDrawablesRelative(show ? ring : null,null,null,null);
+            title.invalidate();
+        }
+        private void refreshBusy() {
+            boolean busy = ReceiverService.syncing() && isAttachedToWindow() && hasWindowFocus() && isShown();
+            if (busy) {
+                if (captured) { gesture.cancel(); recoil(); }
+                ring.spinning = true;
+                label("同步中",true);
+                if (!spin.isStarted()) spin.start();
+            } else {
+                spin.cancel(); ring.spinning = false;
+                if (!captured || !gesture.ready() && gesture.fraction()==0) label("同步",false);
+            }
+        }
+        private void recoil() {
+            if (getChildCount()==0 || bounce.isStarted()) return;
+            releaseOffset = getChildAt(0).getTranslationY();
+            if (releaseOffset>0) bounce.start();
+        }
+        private void clearAnimations() {
+            spin.cancel(); bounce.cancel(); ring.spinning=false;
+            if (getChildCount()>0) getChildAt(0).setTranslationY(0f);
+            resetPull();
+        }
+
+        PullScroll(MainActivity activity, TextView header) {
+            super(activity);
+            target = activity; title = header;
+            setOverScrollMode(OVER_SCROLL_NEVER);
+            ring = new PullRing(dp(activity,20));
+            title.setCompoundDrawablePadding(dp(activity,8));
+            spin.setDuration(920L);
+            spin.setRepeatCount(ValueAnimator.INFINITE);
+            spin.setInterpolator(new android.view.animation.LinearInterpolator());
+            spin.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator v) {
+                    ring.phase = v.getAnimatedFraction(); title.invalidate();
+                }
+            });
+            bounce.setDuration(220L);
+            bounce.setInterpolator(new android.view.animation.LinearInterpolator());
+            bounce.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator v) {
+                    if (getChildCount()>0) getChildAt(0).setTranslationY(releaseOffset * PhonePull.recoil(v.getAnimatedFraction()));
+                }
+            });
+            density = getResources().getDisplayMetrics().density;
+        }
+        private void resetPull() {
+            gesture.cancel(); captured = vibrated = false;
+            if (!ring.spinning) label("同步",false);
+        }
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow(); refreshBusy();
+        }
+        @Override protected void onDetachedFromWindow() {
+            clearAnimations(); super.onDetachedFromWindow();
+        }
+        @Override public void onWindowFocusChanged(boolean focused) {
+            super.onWindowFocusChanged(focused);
+            if (!focused) clearAnimations(); else refreshBusy();
+        }
+        @Override public boolean dispatchTouchEvent(MotionEvent e) {
+            int action = e.getActionMasked();
+            float x = e.getX()/density, y = e.getY()/density;
+            if (action == MotionEvent.ACTION_DOWN) {
+                bounce.cancel(); getChildAt(0).setTranslationY(0f);
+                resetPull(); gesture.down(!ReceiverService.syncing() && !canScrollVertically(-1) && getScrollY() == 0, x, y);
+            } else if (e.getPointerCount() != 1 || action == MotionEvent.ACTION_CANCEL) {
+                gesture.cancel(); recoil();
+                if (!ring.spinning) label("同步",false);
+                if (captured) return true;
+            } else if (action == MotionEvent.ACTION_MOVE) {
+                if (!captured && canScrollVertically(-1)) gesture.cancel();
+                if (gesture.move(x,y)) {
+                    if (!captured) {
+                        MotionEvent cancel = MotionEvent.obtain(e);
+                        cancel.setAction(MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel); cancel.recycle(); captured = true;
+                    }
+                    if (gesture.ready() && !vibrated) {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+                        vibrated = true;
+                    }
+                    getChildAt(0).setTranslationY(density*gesture.offset());
+                    ring.progress = gesture.fraction();
+                    label(gesture.ready() ? "松手同步" : "下拉同步",true);
+                } else if (captured && !ring.spinning) { recoil(); label("同步",false); }
+            } else if (action == MotionEvent.ACTION_UP && captured) {
+                boolean send = gesture.release(x,y);
+                recoil();
+                resetPull();
+                if (send) target.pullFromWatch();
+                return true;
+            }
+            return captured || super.dispatchTouchEvent(e);
+        }
+    }
+
     private static void stickyHeaderPadding(View header, int baseTop, int topInset, int toolbarHeight) {
         if (header == null) return;
         int inset = Math.max(0, topInset);
@@ -207,8 +409,8 @@ final class PhoneUi {
     }
 
     private static void navigationPadding(View navigation, Activity activity, int bottomInset) {
-        navigation.setPadding(dp(activity, 10), dp(activity, 8),
-                dp(activity, 10), dp(activity, 8) + bottomInset);
+        navigation.setPadding(dp(activity, 12), dp(activity, 4),
+                dp(activity, 12), dp(activity, 4) + bottomInset);
     }
 
     private static LinearLayout bottomNavigation(
@@ -216,9 +418,9 @@ final class PhoneUi {
         LinearLayout navigation = new LinearLayout(activity);
         navigation.setOrientation(LinearLayout.HORIZONTAL);
         navigation.setGravity(Gravity.CENTER);
-        navigation.setPadding(dp(activity, 10), dp(activity, 8),
-                dp(activity, 10), dp(activity, 8));
-        navigation.setBackgroundColor(Color.BLACK);
+        navigation.setPadding(dp(activity, 12), dp(activity, 4),
+                dp(activity, 12), dp(activity, 4));
+        navigation.setBackgroundColor(COLOR_BACKGROUND);
 
         addTab(activity, navigation, "同步", NavIconDrawable.SYNC, TAB_SYNC, activeTab);
         addTab(activity, navigation, "统计", NavIconDrawable.STATISTICS,
@@ -237,11 +439,12 @@ final class PhoneUi {
             final int activeTab) {
         boolean selected = tab == activeTab;
         LinearLayout button = new LinearLayout(activity);
-        button.setOrientation(LinearLayout.VERTICAL);
+        button.setOrientation(LinearLayout.HORIZONTAL);
         button.setGravity(Gravity.CENTER);
         button.setPadding(dp(activity, 8), dp(activity, 6),
                 dp(activity, 8), dp(activity, 5));
-        button.setBackgroundColor(Color.TRANSPARENT);
+        if (selected) button.setBackground(surface(activity, COLOR_GREEN_PALE, 16));
+        else button.setBackgroundColor(Color.TRANSPARENT);
         button.setClickable(true);
         button.setFocusable(true);
         button.setSelected(selected);
@@ -249,10 +452,10 @@ final class PhoneUi {
 
         int foreground = selected ? COLOR_GREEN : COLOR_NAV_INACTIVE;
         ImageView image = new ImageView(activity);
-        image.setImageDrawable(new NavIconDrawable(icon, foreground, dp(activity, 24)));
+        image.setImageDrawable(new NavIconDrawable(icon, foreground, dp(activity, 20)));
         image.setContentDescription(null);
         button.addView(image, new LinearLayout.LayoutParams(
-                dp(activity, 26), dp(activity, 26)));
+                dp(activity, 20), dp(activity, 20)));
 
         TextView text = new TextView(activity);
         text.setText(label);
@@ -264,7 +467,7 @@ final class PhoneUi {
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        textParams.topMargin = dp(activity, 2);
+        textParams.leftMargin = dp(activity, 6);
         button.addView(text, textParams);
 
         button.setOnClickListener(new View.OnClickListener() {
@@ -273,7 +476,7 @@ final class PhoneUi {
             }
         });
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, dp(activity, 64), 1f);
+                0, dp(activity, 48), 1f);
         params.setMargins(dp(activity, 4), 0, dp(activity, 4), 0);
         navigation.addView(button, params);
     }

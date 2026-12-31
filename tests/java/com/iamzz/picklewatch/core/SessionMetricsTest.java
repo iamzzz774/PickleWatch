@@ -13,10 +13,12 @@ public final class SessionMetricsTest {
         parsesStandardAndVendorHeartRateEvents();
         rejectsUnconfirmedHeartRateSpikes();
         estimatesAndAggregatesRacketHeadSpeed();
+        estimatesFusedBallExitSpeed();
         rejectsInvalidMeasurements();
         scoreCannotBecomeNegative();
         groupsSwingsIntoRallies();
-        keepsEightSecondBoundaryInCurrentRally();
+        keepsFivePointFiveSecondBoundaryInCurrentRally();
+        scoreIncrementStartsNewRallyOnNextSwing();
         handlesInvalidAndNonMonotonicRallyTimestamps();
         estimatesCaloriesUsingSixMet();
         rejectsInvalidWeights();
@@ -115,6 +117,23 @@ public final class SessionMetricsTest {
                 "快照恢复不得丢失最快估算拍速");
     }
 
+    private static void estimatesFusedBallExitSpeed() {
+        double dinkOrVolley = SessionMetrics.estimateBallSpeedKmh(5.0, 10.15);
+        TestSupport.assertNear(26.5734, dinkOrVolley, 0.05,
+                "中等角速度与线性加速度融合应落在截击/过渡球速区间");
+        double drive = SessionMetrics.estimateBallSpeedKmh(8.82, 23.09);
+        TestSupport.assertNear(50.7956, drive, 0.05,
+                "强抽球角速度与加速度融合应落在底线抽球球速区间");
+        double linearPunch = SessionMetrics.estimateBallSpeedKmh(2.0, 18.0);
+        TestSupport.assertTrue(linearPunch > 20.0,
+                "锁腕平推（低角速度高加速度）不得被纯陀螺仪模型严重低估");
+        TestSupport.assertNear(0.0, SessionMetrics.estimateBallSpeedKmh(Double.NaN, -5.0), 0.001,
+                "无效或负输入应安全归零");
+        TestSupport.assertNear(SessionMetrics.MAX_ESTIMATED_SPEED_KMH,
+                SessionMetrics.estimateBallSpeedKmh(100.0, 200.0), 0.001,
+                "极端输入不得突破球速上限");
+    }
+
     private static void scoreCannotBecomeNegative() {
         SessionMetrics metrics = new SessionMetrics();
         metrics.decrementMyScore();
@@ -148,32 +167,50 @@ public final class SessionMetricsTest {
         SessionMetrics metrics = new SessionMetrics();
         metrics.addSwing(SwingDetector.SwingClass.FOREHAND, 40.0, 1_000L);
         metrics.addSwing(SwingDetector.SwingClass.BACKHAND, 50.0, 3_500L);
-        metrics.addSwing(SwingDetector.SwingClass.OTHER, 30.0, 12_001L);
-        metrics.addSwing(SwingDetector.SwingClass.SERVE, 80.0, 13_000L);
-        metrics.addSwing(SwingDetector.SwingClass.FOREHAND, 45.0, 14_000L);
+        metrics.addSwing(SwingDetector.SwingClass.OTHER, 30.0, 9_001L);
+        metrics.addSwing(SwingDetector.SwingClass.SERVE, 80.0, 10_000L);
+        metrics.addSwing(SwingDetector.SwingClass.FOREHAND, 45.0, 11_000L);
 
         TestSupport.assertEquals(2, metrics.getRallyCount(),
-                "相邻挥拍间隔超过八秒时应开始新回合");
+                "相邻挥拍间隔超过 5.5 秒时应开始新回合");
         TestSupport.assertEquals(3, metrics.getCurrentRallySwingCount(),
                 "当前回合挥拍数错误");
         TestSupport.assertEquals(3, metrics.getLongestRallySwingCount(),
                 "最长回合应记录最大挥拍数");
     }
 
-    private static void keepsEightSecondBoundaryInCurrentRally() {
+    private static void keepsFivePointFiveSecondBoundaryInCurrentRally() {
         SessionMetrics metrics = new SessionMetrics();
         metrics.addSwing(SwingDetector.SwingClass.OTHER, 10.0, 5_000L);
-        metrics.addSwing(SwingDetector.SwingClass.OTHER, 10.0, 13_000L);
+        metrics.addSwing(SwingDetector.SwingClass.OTHER, 10.0, 10_500L);
         TestSupport.assertEquals(1, metrics.getRallyCount(),
-                "恰好八秒的边界仍应属于同一回合");
+                "恰好 5.5 秒的边界仍应属于同一回合");
         TestSupport.assertEquals(2, metrics.getLongestRallySwingCount(),
-                "八秒边界内两次挥拍应形成长度二的回合");
+                "5.5 秒边界内两次挥拍应形成长度二的回合");
 
-        metrics.addSwing(SwingDetector.SwingClass.OTHER, 10.0, 21_001L);
+        metrics.addSwing(SwingDetector.SwingClass.OTHER, 10.0, 16_001L);
         TestSupport.assertEquals(2, metrics.getRallyCount(),
-                "比八秒多一毫秒必须开始新回合");
+                "比 5.5 秒多一毫秒必须开始新回合");
         TestSupport.assertEquals(1, metrics.getCurrentRallySwingCount(),
                 "新回合应从一次挥拍开始");
+    }
+
+    private static void scoreIncrementStartsNewRallyOnNextSwing() {
+        SessionMetrics metrics = new SessionMetrics();
+        metrics.incrementMyScore();
+        TestSupport.assertEquals(0, metrics.getRallyCount(),
+                "挥拍前记分不得凭空制造空回合");
+        metrics.addSwing(SwingDetector.SwingClass.FOREHAND, 40.0, 1_000L);
+        metrics.addSwing(SwingDetector.SwingClass.BACKHAND, 45.0, 2_500L);
+        metrics.incrementOpponentScore();
+        metrics.incrementMyScore();
+        metrics.addSwing(SwingDetector.SwingClass.FOREHAND, 50.0, 4_000L);
+        TestSupport.assertEquals(2, metrics.getRallyCount(),
+                "记分后的下一次挥拍即使未超 5.5 秒也应开始新回合");
+        TestSupport.assertEquals(1, metrics.getCurrentRallySwingCount(),
+                "记分切回合后新回合应从一拍重新计数");
+        TestSupport.assertEquals(2, metrics.getLongestRallySwingCount(),
+                "切回合不得破坏此前最长回合统计");
     }
 
     private static void handlesInvalidAndNonMonotonicRallyTimestamps() {

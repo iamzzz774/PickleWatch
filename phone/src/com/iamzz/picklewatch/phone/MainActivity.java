@@ -82,7 +82,7 @@ public final class MainActivity extends Activity {
             if (ReceiverService.ACTION_SESSIONS_CHANGED.equals(intent.getAction())) {
                 requestHistoryScan();
             } else if (selectedSession == null) {
-                renderCachedHistory();
+                refreshSyncCard();
             }
         }
     };
@@ -108,6 +108,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        HealthExport.retry(this);
         ReceiverService.activityStarted(this);
         IntentFilter filter = new IntentFilter();
         filter.addAction(ReceiverService.ACTION_STATUS);
@@ -198,6 +199,7 @@ public final class MainActivity extends Activity {
             if (granted) {
                 startReceiving();
             } else {
+                pullRequested = false;
                 Toast.makeText(this,
                         "需要附近设备权限才能接收手表数据", Toast.LENGTH_LONG).show();
             }
@@ -265,7 +267,7 @@ public final class MainActivity extends Activity {
         selectedSession = null;
         LinearLayout content = verticalContent();
 
-        TextView title = text("同步", 24, COLOR_TEXT, Gravity.START);
+        TextView title = text("同步", 20, COLOR_TEXT, Gravity.START);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         content.addView(title, fullWidthMargins(0, 0, 0, 8));
 
@@ -278,9 +280,9 @@ public final class MainActivity extends Activity {
                 ? "（显示最新 " + sessions.size() + "）" : "";
         TextView historyTitle = text(
                 "历史记录  " + totalCount + countSuffix,
-                18, COLOR_TEXT, Gravity.START);
+                15, COLOR_TEXT, Gravity.START);
         historyTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        content.addView(historyTitle, fullWidthMargins(0, 22, 0, 10));
+        content.addView(historyTitle, fullWidthMargins(0, 16, 0, 0));
 
         if (loading && snapshot == null) {
             TextView loadingView = text(
@@ -289,11 +291,10 @@ public final class MainActivity extends Activity {
             content.addView(loadingView, fullWidthMargins(0, 0, 0, 0));
         } else if (sessions.isEmpty()) {
             TextView empty = text(
-                    "还没有同步记录\n\n打开本应用会自动开启同步接收，"
-                            + "再到手表“查看记录”中点“同步全部”。",
+                    "还没有同步记录\n\n打开手表匹克球首页，在手机此页下拉同步。",
                     15, COLOR_MUTED, Gravity.CENTER);
             empty.setLineSpacing(dp(3), 1.15f);
-            empty.setBackground(rounded(COLOR_SURFACE, 18, 0, 0));
+            empty.setBackground(rounded(COLOR_SURFACE, 14, 0, 0));
             empty.setPadding(dp(20), dp(28), dp(20), dp(28));
             content.addView(empty, fullWidthMargins(0, 0, 0, 0));
         } else {
@@ -312,31 +313,50 @@ public final class MainActivity extends Activity {
                 }
             }
         }
-        setScrollableContent(content);
+        PhoneUi.setScrollableContent(this, content, PhoneUi.TAB_SYNC, this);
     }
 
+    private TextView receiverStatus, pullHint;
+    private boolean cardRunning;
+    private void refreshSyncCard() {
+        if (receiverStatus == null || !receiverStatus.isAttachedToWindow()
+                || cardRunning != ReceiverService.isRunning(this)) {
+            renderCachedHistory();
+            return;
+        }
+        receiverStatus.setText(ReceiverService.getStatus(this));
+        updatePullHint();
+        PhoneUi.refreshPull(receiverStatus);
+    }
+    private void updatePullHint() {
+        pullHint.setText(ReceiverService.syncing() ? "同步中" : "↓  下拉同步");
+    }
     private void addReceiverCard(LinearLayout content) {
         boolean running = ReceiverService.isRunning(this);
         String status = ReceiverService.getStatus(this);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(17), dp(18), dp(17));
-        card.setBackground(rounded(
-                running ? COLOR_GREEN_PALE : COLOR_SURFACE, 20, 0, 0));
-        card.setElevation(dp(2));
-
-        TextView heading = text(
-                running ? "● 已准备接收" : "○ 同步尚未启动",
-                17, running ? COLOR_GREEN : COLOR_TEXT, Gravity.START);
+        card.setPadding(dp(14), dp(11), dp(14), dp(11));
+        android.graphics.drawable.GradientDrawable wash = new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                new int[]{running ? COLOR_GREEN_PALE : PhoneUi.COLOR_SURFACE_RAISED, COLOR_SURFACE});
+        wash.setCornerRadius(dp(15));
+        card.setBackground(wash);
+        LinearLayout line = new LinearLayout(this);
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        TextView heading = text(running ? "●  手表同步" : "○  接收未开启",
+                14, running ? COLOR_GREEN : COLOR_ORANGE, Gravity.START);
         heading.setTypeface(Typeface.DEFAULT_BOLD);
-        card.addView(heading, fullWidthMargins(0, 0, 0, 6));
-
-        String compactStatus = running
-                ? status
-                : status;
-        TextView statusView = text(compactStatus, 14, COLOR_MUTED, Gravity.START);
-        card.addView(statusView, fullWidthMargins(0, 0, 0, 0));
+        line.addView(heading, weighted(1f));
+        pullHint = text("", 12, COLOR_MUTED, Gravity.END);
+        updatePullHint();
+        line.addView(pullHint);
+        card.addView(line,fullWidthMargins(0,0,0,4));
+        TextView statusView = text(status, 12, COLOR_MUTED, Gravity.START);
+        receiverStatus = statusView;
+        cardRunning = running;
+        card.addView(statusView, fullWidthMargins(0,0,0,0));
         if (!running) {
             Button retry = button("重新开启同步", COLOR_GREEN, COLOR_ON_ACCENT);
             retry.setOnClickListener(new View.OnClickListener() {
@@ -351,11 +371,11 @@ public final class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(2), dp(8), dp(2), dp(7));
+        header.setPadding(dp(1), 0, 0, 0);
         String label = new SimpleDateFormat("M月d日 EEEE", Locale.CHINA)
                 .format(new Date(day.dayStartMs));
         TextView dayTitle = text(label + "  ·  " + day.sessions.size() + " 局",
-                17, COLOR_TEXT, Gravity.START | Gravity.CENTER_VERTICAL);
+                14, COLOR_MUTED, Gravity.START | Gravity.CENTER_VERTICAL);
         dayTitle.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(dayTitle, weighted(1.0f));
         final Button shareDay = PhoneUi.detailActionButton(this,
@@ -383,7 +403,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams moreParams = new LinearLayout.LayoutParams(dp(48), dp(48));
         moreParams.leftMargin = dp(8);
         header.addView(more, moreParams);
-        content.addView(header, fullWidthMargins(0, 8, 0, 5));
+        content.addView(header, fullWidthMargins(0, 2, 0, 2));
     }
 
     private View sessionCard(SessionSummary session) {
@@ -391,71 +411,44 @@ public final class MainActivity extends Activity {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setClickable(true);
         card.setFocusable(true);
-        card.setPadding(dp(16), dp(15), dp(16), dp(14));
-        card.setBackground(rounded(COLOR_SURFACE, 18, Color.rgb(48, 60, 42), 1));
-        card.setElevation(dp(2));
-
+        card.setPadding(dp(14),dp(10),dp(14),dp(10));
+        PhoneUi.interactive(this,card,COLOR_SURFACE,14);
         LinearLayout heading = new LinearLayout(this);
-        heading.setOrientation(LinearLayout.HORIZONTAL);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView date = text(
-                PhoneFormatter.formatDate(session.startedAtMs, TimeZone.getDefault()),
-                16, COLOR_TEXT, Gravity.START);
-        date.setTypeface(Typeface.DEFAULT_BOLD);
-        heading.addView(date, weighted(1.0f));
-        TextView score = text(
-                session.scoreUs + " : " + session.scoreOpponent,
-                18, COLOR_GREEN, Gravity.END);
+        TextView time = text(new SimpleDateFormat("HH:mm",Locale.CHINA)
+                .format(new Date(session.startedAtMs)),15,COLOR_TEXT,Gravity.START);
+        time.setTypeface(Typeface.DEFAULT_BOLD);
+        heading.addView(time);
+        heading.addView(text("   /   " + PhoneFormatter.formatDuration(session.activeMs) + " 活跃",
+                12,COLOR_MUTED,Gravity.START), weighted(1f));
+        TextView score = text(session.scoreUs + " : " + session.scoreOpponent,16,COLOR_GREEN,Gravity.CENTER);
         score.setTypeface(Typeface.DEFAULT_BOLD);
-        heading.addView(score, weighted(0.45f));
-        card.addView(heading, fullWidthMargins(0, 0, 0, 10));
+        score.setBackground(PhoneUi.surface(this,COLOR_GREEN_PALE,9));
+        score.setPadding(dp(10),dp(3),dp(10),dp(3));
+        heading.addView(score);
+        card.addView(heading,fullWidthMargins(0,0,0,8));
 
-        LinearLayout metrics = new LinearLayout(this);
-        metrics.setOrientation(LinearLayout.HORIZONTAL);
-        addHistoryMetric(metrics, "挥拍", Integer.toString(session.swings), "次", false);
-        addHistoryMetric(metrics, "节奏",
-                String.format(Locale.CHINA, "%.1f", session.cadencePerMinute),
-                "次/分", false);
-        addHistoryMetric(metrics, "强度",
-                String.format(Locale.CHINA, "%.1f", session.averageIntensity),
-                "分", false);
-        addHistoryMetric(metrics, "拍速",
-                String.format(Locale.CHINA, "%.0f", session.averageEstimatedSpeedKmh),
-                "km/h", true);
-        card.addView(metrics, fullWidthMargins(0, 0, 0, 10));
-
+        card.addView(metricRows(session),fullWidthMargins(0,0,0,8));
+        View rule = new View(this);
+        rule.setBackgroundColor(PhoneUi.COLOR_BORDER);
+        card.addView(rule,new LinearLayout.LayoutParams(-1,Math.max(1,dp(1)/2)));
         TextView footer = text(String.format(Locale.CHINA,
-                "%s 活跃  ·  最快 %.0f km/h  ·  心率 %s bpm  ·  %.1f kcal   ›",
-                PhoneFormatter.formatDuration(session.activeMs),
-                session.maxEstimatedSpeedKmh,
-                PhoneFormatter.heart(session.heartAverage),
-                PhoneCalorieEstimator.estimate(session.activeMs, PhoneSettingsStore.weight(this))), 12, COLOR_MUTED, Gravity.START);
-        footer.setMaxLines(2);
-        footer.setLineSpacing(dp(2), 1.08f);
-        card.addView(footer, fullWidthMargins(0, 0, 0, 0));
+                "最快 %.0f km/h  ·  心率 %s bpm  ·  %.1f kcal",
+                session.maxEstimatedSpeedKmh,PhoneFormatter.heart(session.heartAverage),
+                PhoneCalorieEstimator.estimate(session.activeMs,PhoneSettingsStore.weight(this))),
+                12,COLOR_MUTED,Gravity.START);
+        card.addView(footer,fullWidthMargins(0,7,0,0));
         return card;
     }
 
-    private void addHistoryMetric(
-            LinearLayout row, String label, String value, String unit, boolean accent) {
+    private void addHistoryMetric(LinearLayout row, String label, String value, String unit, boolean accent) {
         LinearLayout tile = new LinearLayout(this);
         tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(3), dp(7), dp(3), dp(6));
-        tile.setBackground(rounded(COLOR_GREEN_PALE, 12, 0, 0));
-        TextView labelView = text(label, 11, COLOR_MUTED, Gravity.CENTER);
-        TextView valueView = text(value, 18,
-                accent ? COLOR_GREEN : COLOR_TEXT, Gravity.CENTER);
-        valueView.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView unitView = text(unit, 9,
-                accent ? COLOR_GREEN : COLOR_MUTED, Gravity.CENTER);
-        tile.addView(labelView, fullWidthMargins(0, 0, 0, 0));
-        tile.addView(valueView, fullWidthMargins(0, 0, 0, 0));
-        tile.addView(unitView, fullWidthMargins(0, 0, 0, 0));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        params.setMargins(dp(2), 0, dp(2), 0);
-        row.addView(tile, params);
+        TextView number = text(value,16,COLOR_TEXT,Gravity.START);
+        number.setTypeface(Typeface.DEFAULT_BOLD);
+        tile.addView(number,fullWidthMargins(0,0,0,2));
+        tile.addView(text(label + " " + unit,11,COLOR_MUTED,Gravity.START),fullWidthMargins(0,0,0,0));
+        row.addView(tile,weighted(accent ? 1.12f : 1f));
     }
 
     private void renderDetail(final SessionSummary session) {
@@ -476,9 +469,9 @@ public final class MainActivity extends Activity {
             }
         });
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        header.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        header.addView(text("本局数据", 16, COLOR_TEXT, Gravity.START), weighted(1f));
         final Button share = PhoneUi.detailActionButton(this,
-                PhoneUi.DetailActionButton.SHARE, "生成本局运动战报并分享到其他应用");
+                PhoneUi.DetailActionButton.SHARE, "分享本局长图");
         share.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { generateAndShare(session, share); }
         });
@@ -505,15 +498,10 @@ public final class MainActivity extends Activity {
         header.addView(more, moreParams);
         content.addView(header, fullWidthMargins(0, 0, 0, 0));
 
-        TextView title = text("本局数据", 24, COLOR_TEXT, Gravity.START);
-        title.setTypeface(Typeface.DEFAULT_BOLD);
-        content.addView(title, fullWidthMargins(0, 0, 0, 3));
-        TextView date = text(
-                PhoneFormatter.formatDate(session.startedAtMs, TimeZone.getDefault()),
-                15, COLOR_MUTED, Gravity.START);
-        content.addView(date, fullWidthMargins(0, 0, 0, 14));
-
-        addScoreHero(content, session.scoreUs, session.scoreOpponent);
+        TextView date = text(PhoneFormatter.formatDate(session.startedAtMs,TimeZone.getDefault()),
+                13,COLOR_MUTED,Gravity.START);
+        content.addView(date,fullWidthMargins(0,0,0,8));
+        addScoreHero(content, session);
         addKeyMetricGrid(content, session);
 
         if (!session.swingEvents.isEmpty()) {
@@ -524,7 +512,7 @@ public final class MainActivity extends Activity {
 
         addMetricCard(content, "本局概览",
                 "活跃时间", PhoneFormatter.formatDuration(session.activeMs),
-                "最快拍速", String.format(Locale.CHINA, "%.0f km/h", session.maxEstimatedSpeedKmh),
+                "最快球速", String.format(Locale.CHINA, "%.0f km/h", session.maxEstimatedSpeedKmh),
                 "最大强度", String.format(Locale.CHINA, "%.1f 分", session.maxIntensity),
                 "估算热量", String.format(Locale.CHINA, "%.1f kcal", PhoneCalorieEstimator.estimate(
                         session.activeMs, PhoneSettingsStore.weight(this))),
@@ -549,18 +537,97 @@ public final class MainActivity extends Activity {
         setScrollableContent(content);
     }
 
-    private void addScoreHero(LinearLayout content, int us, int opponent) {
+    private void showScoreEditor(final SessionSummary session) {
+        LinearLayout fields = new LinearLayout(this);
+        fields.setOrientation(LinearLayout.VERTICAL);
+        fields.setPadding(dp(24), dp(8), dp(24), 0);
+        final android.widget.EditText us = addScoreInput(fields, "我方", session.scoreUs);
+        final android.widget.EditText opponent = addScoreInput(fields, "对方", session.scoreOpponent);
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setTitle("编辑比分").setView(fields)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.show();
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { saveEditedScore(dialog, session, us, opponent); }
+        });
+    }
+
+    private void saveEditedScore(final AlertDialog dialog, final SessionSummary session,
+            android.widget.EditText us, android.widget.EditText opponent) {
+        final int left = readScoreInput(us);
+        final int right = readScoreInput(opponent);
+        if (left < 0 || right < 0) return;
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(false);
+        dialog.setCancelable(false);
+        scanExecutor.execute(new Runnable() { @Override public void run() {
+            try {
+                final SessionSummary updated = repository.updateScores(
+                        session, left, right, System.currentTimeMillis());
+                HealthExport.saved(getApplicationContext(), updated.id);
+                mainHandler.post(new Runnable() { @Override public void run() {
+                    if (activityDestroyed) return;
+                    dialog.dismiss();
+                    if (selectedSession != null && selectedSession.id.equals(session.id)) {
+                        selectedSession = updated;
+                        if (updated != null) renderDetail(updated);
+                    }
+                    requestHistoryScan();
+                    Toast.makeText(MainActivity.this, updated == null ? "记录已变化，请重新打开后再编辑" : "比分已保存",
+                            Toast.LENGTH_SHORT).show();
+                }});
+            } catch (IOException exception) {
+                mainHandler.post(new Runnable() { @Override public void run() {
+                    if (activityDestroyed) return;
+                    dialog.setCancelable(true);
+                    dialog.getButton(DialogInterface.BUTTON_POSITIVE).setEnabled(true);
+                    dialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(true);
+                    Toast.makeText(MainActivity.this, "比分保存失败，请重试", Toast.LENGTH_LONG).show();
+                }});
+            }
+        }});
+    }
+
+    private android.widget.EditText addScoreInput(LinearLayout fields, String label, int score) {
+        android.widget.EditText input = new android.widget.EditText(this);
+        TextView name = text(label, 14, COLOR_MUTED, Gravity.START);
+        input.setId(View.generateViewId());
+        name.setLabelFor(input.getId());
+        fields.addView(name, fullWidthMargins(0, 4, 0, 0));
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        input.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(5)});
+        input.setText(Integer.toString(score));
+        input.setSelectAllOnFocus(true);
+        fields.addView(input, fullWidthMargins(0, 0, 0, 8));
+        return input;
+    }
+
+    private int readScoreInput(android.widget.EditText input) {
+        try {
+            int score = Integer.parseInt(input.getText().toString());
+            if (score >= 0 && score <= 10_000) return score;
+        } catch (NumberFormatException ignored) { }
+        input.setError("请输入 0–10000 的整数");
+        return -1;
+    }
+
+    private void addScoreHero(LinearLayout content, final SessionSummary session) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER);
-        card.setPadding(dp(16), dp(14), dp(16), dp(14));
-        card.setBackground(rounded(COLOR_GREEN_PALE, 18, COLOR_GREEN, 1));
-        addScoreSide(card, "我方", us, COLOR_GREEN);
+        card.setPadding(dp(8),dp(9),dp(12),dp(9));
+        card.setBackground(rounded(COLOR_GREEN_PALE, 14, 0, 0));
+        addScoreSide(card, "我方", session.scoreUs, COLOR_GREEN);
         TextView separator = text(":", 24, COLOR_MUTED, Gravity.CENTER);
         separator.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(separator, new LinearLayout.LayoutParams(dp(40),
                 ViewGroup.LayoutParams.MATCH_PARENT));
-        addScoreSide(card, "对方", opponent, COLOR_ORANGE);
+        addScoreSide(card, "对方", session.scoreOpponent, COLOR_ORANGE);
+        Button editScore = button("编辑比分", COLOR_SURFACE, COLOR_GREEN);
+        editScore.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showScoreEditor(session); }
+        });
+        card.addView(editScore);
         content.addView(card, fullWidthMargins(0, 0, 0, 12));
     }
 
@@ -568,8 +635,8 @@ public final class MainActivity extends Activity {
         LinearLayout side = new LinearLayout(this);
         side.setOrientation(LinearLayout.VERTICAL);
         side.setGravity(Gravity.CENTER);
-        TextView labelView = text(label, 15, color, Gravity.CENTER);
-        TextView scoreView = text(Integer.toString(score), 28, color, Gravity.CENTER);
+        TextView labelView = text(label, 12, color, Gravity.CENTER);
+        TextView scoreView = text(Integer.toString(score), 24, color, Gravity.CENTER);
         scoreView.setTypeface(Typeface.DEFAULT_BOLD);
         side.addView(labelView, fullWidthMargins(0, 0, 0, 0));
         side.addView(scoreView, fullWidthMargins(0, 0, 0, 0));
@@ -577,65 +644,47 @@ public final class MainActivity extends Activity {
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f));
     }
 
-    private void addKeyMetricGrid(LinearLayout content, SessionSummary session) {
-        LinearLayout first = new LinearLayout(this);
-        first.setOrientation(LinearLayout.HORIZONTAL);
-        addDashboardMetric(first, "挥拍", Integer.toString(session.swings), "次", false);
-        addDashboardMetric(first, "节奏",
-                String.format(Locale.CHINA, "%.1f", session.cadencePerMinute),
-                "次/分", false);
-        content.addView(first, fullWidthMargins(0, 0, 0, 8));
-
-        LinearLayout second = new LinearLayout(this);
-        second.setOrientation(LinearLayout.HORIZONTAL);
-        addDashboardMetric(second, "强度",
-                String.format(Locale.CHINA, "%.1f", session.averageIntensity),
-                "分", false);
-        addDashboardMetric(second, "拍速",
-                String.format(Locale.CHINA, "%.0f", session.averageEstimatedSpeedKmh),
-                "km/h", true);
-        content.addView(second, fullWidthMargins(0, 0, 0, 12));
+    private LinearLayout metricRows(SessionSummary session) {
+        android.content.res.Configuration cfg = getResources().getConfiguration();
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout row = new LinearLayout(this);
+        block.addView(row, fullWidthMargins(0,0,0,0));
+        addHistoryMetric(row,"挥拍",Integer.toString(session.swings),"次",false);
+        addHistoryMetric(row,"节奏",String.format(Locale.CHINA,"%.1f",session.cadencePerMinute),"次/分",false);
+        if (PhoneInsetGeometry.metricColumns(cfg.screenWidthDp, cfg.fontScale) == 2) {
+            row = new LinearLayout(this);
+            block.addView(row,fullWidthMargins(0,8,0,0));
+        }
+        addHistoryMetric(row,"强度",String.format(Locale.CHINA,"%.1f",session.averageIntensity),"分",false);
+        addHistoryMetric(row,"球速",String.format(Locale.CHINA,"%.0f",session.averageEstimatedSpeedKmh),"km/h",true);
+        return block;
     }
 
-    private void addDashboardMetric(
-            LinearLayout row, String label, String value, String unit, boolean accent) {
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(12), dp(13), dp(12), dp(12));
-        tile.setBackground(rounded(COLOR_SURFACE, 16, Color.rgb(54, 67, 48), 1));
-        TextView labelView = text(label, 13, COLOR_MUTED, Gravity.CENTER);
-        TextView valueView = text(value, 24,
-                accent ? COLOR_GREEN : COLOR_TEXT, Gravity.CENTER);
-        valueView.setTypeface(Typeface.DEFAULT_BOLD);
-        TextView unitView = text(unit, 11,
-                accent ? COLOR_GREEN : COLOR_MUTED, Gravity.CENTER);
-        tile.addView(labelView, fullWidthMargins(0, 0, 0, 0));
-        tile.addView(valueView, fullWidthMargins(0, 0, 0, 0));
-        tile.addView(unitView, fullWidthMargins(0, 0, 0, 0));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f);
-        params.setMargins(dp(4), 0, dp(4), 0);
-        row.addView(tile, params);
+    private void addKeyMetricGrid(LinearLayout content, SessionSummary session) {
+        LinearLayout metrics = metricRows(session);
+        metrics.setPadding(dp(14),dp(11),dp(14),dp(11));
+        metrics.setBackground(PhoneUi.surface(this,COLOR_SURFACE,14));
+        content.addView(metrics,fullWidthMargins(0,0,0,9));
     }
 
     private void addMetricCard(
             LinearLayout content, String heading, String... labelValuePairs) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(dp(18), dp(16), dp(18), dp(13));
-        card.setBackground(rounded(COLOR_SURFACE, 18, 0, 0));
-        card.setElevation(dp(1));
+        card.setPadding(dp(14), dp(12), dp(14), dp(6));
+        card.setBackground(rounded(COLOR_SURFACE, 14, 0, 0));
 
-        TextView title = text(heading, 17, COLOR_TEXT, Gravity.START);
+
+        TextView title = PhoneUi.section(this,heading);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(title, fullWidthMargins(0, 0, 0, 10));
 
         for (int index = 0; index + 1 < labelValuePairs.length; index += 2) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            TextView label = text(labelValuePairs[index], 14, COLOR_MUTED, Gravity.START);
-            TextView value = text(labelValuePairs[index + 1], 15, COLOR_TEXT, Gravity.END);
+            TextView label = text(labelValuePairs[index], 13, COLOR_MUTED, Gravity.START);
+            TextView value = text(labelValuePairs[index + 1], 14, COLOR_TEXT, Gravity.END);
             value.setTypeface(Typeface.DEFAULT_BOLD);
             row.addView(label, weighted(1.2f));
             row.addView(value, weighted(1.0f));
@@ -656,9 +705,9 @@ public final class MainActivity extends Activity {
                         Locale.CHINA, "%.1f 分", analysis.firstHalfAverageIntensity),
                 "后半平均强度", String.format(
                         Locale.CHINA, "%.1f 分", analysis.secondHalfAverageIntensity),
-                "前半平均拍速", String.format(
+                "前半平均球速", String.format(
                         Locale.CHINA, "%.0f km/h", analysis.firstHalfAverageSpeedKmh),
-                "后半平均拍速", String.format(
+                "后半平均球速", String.format(
                         Locale.CHINA, "%.0f km/h", analysis.secondHalfAverageSpeedKmh),
                 "峰值挥拍", peakValue);
     }
@@ -667,8 +716,8 @@ public final class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(dp(12), dp(14), dp(12), dp(10));
-        card.setBackground(rounded(COLOR_SURFACE, 18, 0, 0));
-        TextView title = text("逐拍趋势", 17, COLOR_TEXT, Gravity.START);
+        card.setBackground(rounded(COLOR_SURFACE, 14, 0, 0));
+        TextView title = PhoneUi.section(this,"逐拍趋势");
         title.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(title, fullWidthMargins(6, 0, 6, 4));
         SwingTrendView trend = new SwingTrendView(this);
@@ -840,7 +889,7 @@ public final class MainActivity extends Activity {
                         @Override public void run() {
                             if (activityDestroyed) return;
                             button.setEnabled(true);
-                            button.setContentDescription("生成本局运动战报并分享到其他应用");
+                            button.setContentDescription("分享本局长图");
                             Uri uri = new Uri.Builder().scheme("content")
                                     .authority(ShareImageProvider.AUTHORITY)
                                     .appendPath("share").appendPath(image.getName()).build();
@@ -851,7 +900,7 @@ public final class MainActivity extends Activity {
                             send.setClipData(ClipData.newRawUri("PickleWatch 分享图", uri));
                             send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                             try {
-                                startActivity(Intent.createChooser(send, "分享运动战报"));
+                                startActivity(Intent.createChooser(send, "分享长图"));
                             } catch (ActivityNotFoundException exception) {
                                 Toast.makeText(MainActivity.this,
                                         "没有可用于分享图片的应用", Toast.LENGTH_LONG).show();
@@ -863,7 +912,7 @@ public final class MainActivity extends Activity {
                         @Override public void run() {
                             if (activityDestroyed) return;
                             button.setEnabled(true);
-                            button.setContentDescription("生成本局运动战报并分享到其他应用");
+                            button.setContentDescription("分享本局长图");
                             Toast.makeText(MainActivity.this,
                                     "分享图生成失败", Toast.LENGTH_LONG).show();
                         }
@@ -970,6 +1019,13 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private boolean pullRequested;
+    void pullFromWatch() {
+        if (selectedSession != null || activityDestroyed || !hasWindowFocus()) return;
+        pullRequested = true;
+        requestReceiving();
+    }
+
     private void requestReceiving() {
         ArrayList<String> missing = new ArrayList<String>();
         if (Build.VERSION.SDK_INT >= 31) {
@@ -995,14 +1051,15 @@ public final class MainActivity extends Activity {
 
     private void startReceiving() {
         Intent intent = new Intent(this, ReceiverService.class);
-        intent.setAction(ReceiverService.ACTION_START);
+        intent.setAction(pullRequested ? ReceiverService.ACTION_PULL : ReceiverService.ACTION_START);
+        pullRequested = false;
         startService(intent);
     }
 
     private LinearLayout verticalContent() {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(10), dp(18), dp(30));
+        content.setPadding(dp(14), dp(5), dp(14), dp(18));
         content.setBackgroundColor(COLOR_BACKGROUND);
         return content;
     }
@@ -1031,17 +1088,7 @@ public final class MainActivity extends Activity {
     }
 
     private Button button(String label, int background, int foreground) {
-        Button button = new Button(this);
-        button.setAllCaps(false);
-        button.setText(label);
-        button.setTextColor(foreground);
-        button.setTextSize(16);
-        button.setTypeface(Typeface.DEFAULT_BOLD);
-        button.setMinHeight(dp(52));
-        button.setPadding(dp(14), dp(8), dp(14), dp(8));
-        button.setBackground(rounded(background, 14, background == COLOR_SURFACE
-                ? Color.rgb(57, 67, 51) : 0, 1));
-        return button;
+        return PhoneUi.action(this, label, background, foreground);
     }
 
     private GradientDrawable rounded(int color, int radiusDp, int strokeColor, int strokeDp) {

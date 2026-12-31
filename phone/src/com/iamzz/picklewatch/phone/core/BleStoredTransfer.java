@@ -23,6 +23,10 @@ public final class BleStoredTransfer {
         }
     }
     public static Result store(SessionRepository repository, byte[] envelope, long nowMs) throws IOException {
+        return store(repository, envelope, nowMs, null);
+    }
+    public interface Saved { void accept(String id); }
+    public static Result store(SessionRepository repository, byte[] envelope, long nowMs, Saved saved) throws IOException {
         final BleSyncProtocol.Packet packet = BleSyncProtocol.parseAndVerify(envelope);
         final List<BleBatchProtocol.Entry> entries;
         final ArrayList<SessionSummary> summaries = new ArrayList<SessionSummary>();
@@ -46,7 +50,14 @@ public final class BleStoredTransfer {
                 throw new IOException("手机已有同名不同内容记录，未确认此记录包，手表记录已保留");
             if (stored == SessionRepository.StoreResult.QUOTA_EXCEEDED)
                 throw new IOException("手机记录存储已达上限，未确认此记录包，手表记录已保留");
-            if (stored == SessionRepository.StoreResult.STORED) added++;
+            if (stored == SessionRepository.StoreResult.STORED) {
+                added++;
+                // A partial batch can be replayed; report each durable addition exactly once.
+                if (saved != null) {
+                    try { saved.accept(summary.id); }
+                    catch (RuntimeException ignored) { /* optional export must never veto ACK */ }
+                }
+            }
         }
         return new Result(packet.sessionId, BleSyncProtocol.buildAck(packet.sessionId, envelope), summaries.size(), added);
     }

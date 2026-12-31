@@ -37,7 +37,7 @@ public final class SessionRecordJson {
         json.append(",\"estimated_speed_max_kmh\":");
         appendFixed(json, snapshot.maxEstimatedSpeedKmh, 2);
         json.append(",\"speed_estimated\":true")
-                .append(",\"speed_source\":\"wrist_gyroscope_peak_window_effective_radius\"")
+                .append(",\"speed_source\":\"wrist_imu_fused_ball_speed\"")
                 .append(",\"speed_effective_radius_m\":");
         appendFixed(json, SessionMetrics.ESTIMATED_RACKET_RADIUS_M, 2);
         json.append(",\"forehand\":").append(snapshot.forehandCount)
@@ -59,7 +59,7 @@ public final class SessionRecordJson {
                 .append(snapshot.longestRallySwingCount)
                 .append(",\"rally_gap_ms\":").append(SessionMetrics.RALLY_GAP_MS)
                 .append(",\"rally_inference_experimental\":true")
-                .append(",\"rally_inference_source\":\"wrist_motion_only\"")
+                .append(",\"rally_inference_source\":\"wrist_motion_and_score\"")
                 .append(",\"weight_kg\":").append(snapshot.bodyWeightKg)
                 .append(",\"estimated_calories_kcal\":");
         appendFixed(json, SessionMetrics.estimateCalories(

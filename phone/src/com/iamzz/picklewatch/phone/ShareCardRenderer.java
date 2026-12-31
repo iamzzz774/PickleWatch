@@ -5,6 +5,8 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
+import com.iamzz.picklewatch.phone.core.SwingEvent;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import com.iamzz.picklewatch.phone.core.PhoneFormatter;
@@ -16,7 +18,7 @@ import java.io.IOException;
 import java.util.Locale;
 import java.util.TimeZone;
 
-/** Creates a fixed-size private PNG battle card from one session. */
+/** Creates a private PNG long image from one session. */
 final class ShareCardRenderer {
     static final int WIDTH = 1080, HEIGHT = 1440;
     private static final int BG = Color.rgb(4, 5, 4);
@@ -31,24 +33,37 @@ final class ShareCardRenderer {
     private final Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
 
     File render(Context context, SessionSummary s) throws IOException {
-        Bitmap bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bitmap); c.drawColor(BG);
-        header(c, s); score(c, s); core(c, s); overview(c, s, context); actions(c, s); footer(c);
+        boolean trend = !s.swingEvents.isEmpty();
+        int extra = trend ? 650 : 255;
         File dir = new File(context.getCacheDir(), "shared_cards");
         if ((!dir.exists() && !dir.mkdirs()) || !dir.isDirectory()) {
-            bitmap.recycle(); throw new IOException("无法创建分享图目录");
+            throw new IOException("无法创建分享图目录");
         }
         prune(dir);
-        File out = new File(dir, safeId(s.id) + ".png");
-        File tmp = new File(dir, out.getName() + ".tmp");
-        FileOutputStream stream = new FileOutputStream(tmp);
-        boolean ok;
-        try { ok = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream); stream.flush(); }
-        finally { stream.close(); bitmap.recycle(); }
-        if (!ok) throw new IOException("分享图编码失败");
-        if (out.exists() && !out.delete()) throw new IOException("无法覆盖分享图");
-        if (!tmp.renameTo(out)) throw new IOException("无法保存分享图");
-        return out;
+        String stem = "picklewatch-long-" + java.util.UUID.randomUUID();
+        File out = new File(dir, stem + ".png");
+        File tmp = new File(dir, stem + ".tmp");
+        Bitmap bitmap = null;
+        try {
+            bitmap = Bitmap.createBitmap(WIDTH, HEIGHT + extra, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bitmap);
+            c.drawColor(BG);
+            header(c, s); score(c, s); core(c, s); overview(c, s, context); actions(c, s);
+            heartDetail(c, s);
+            if (trend) swingDetail(c, s);
+            c.translate(0, extra);
+            footer(c);
+            try (FileOutputStream stream = new FileOutputStream(tmp)) {
+                if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) {
+                    throw new IOException("分享图编码失败");
+                }
+            }
+            if (!tmp.renameTo(out)) throw new IOException("无法保存分享图");
+            return out;
+        } finally {
+            if (bitmap != null) bitmap.recycle();
+            if (tmp.exists()) tmp.delete();
+        }
     }
 
     private void header(Canvas c, SessionSummary s) {
@@ -74,7 +89,7 @@ final class ShareCardRenderer {
     }
 
     private void core(Canvas c, SessionSummary s) {
-        String[] labels = {"挥拍", "节奏", "强度", "拍速"};
+        String[] labels = {"挥拍", "节奏", "强度", "球速"};
         String[] values = {Integer.toString(s.swings), f1(s.cadencePerMinute),
                 f1(s.averageIntensity), String.format(Locale.CHINA, "%.0f", s.averageEstimatedSpeedKmh)};
         String[] units = {"次", "次/分", "分", "km/h"};
@@ -93,7 +108,7 @@ final class ShareCardRenderer {
         box(c, 72, 660, 1008, 850, 30, SURFACE, 0, 0);
         text(c, "本局概览", 108, 715, 30, TEXT, true, Paint.Align.LEFT);
         overviewItem(c, "活跃时间", PhoneFormatter.formatDuration(s.activeMs), 205);
-        overviewItem(c, "最快拍速", String.format(Locale.CHINA, "%.0f km/h", s.maxEstimatedSpeedKmh), 430);
+        overviewItem(c, "最快球速", String.format(Locale.CHINA, "%.0f km/h", s.maxEstimatedSpeedKmh), 430);
         overviewItem(c, "平均心率", PhoneFormatter.heart(s.heartAverage) + " bpm", 655);
         overviewItem(c, "估算热量", String.format(Locale.CHINA, "%.1f kcal", PhoneCalorieEstimator.estimate(
                 s.activeMs, PhoneSettingsStore.weight(context))), 880);
@@ -112,6 +127,52 @@ final class ShareCardRenderer {
         text(c, String.format(Locale.CHINA, "回合 %d 个  ·  最长 %d 拍  ·  最大强度 %.1f 分",
                 s.rallyCount, s.longestRallySwings, s.maxIntensity),
                 540, 1087, 28, GREEN, false, Paint.Align.CENTER);
+    }
+
+    private void heartDetail(Canvas c, SessionSummary s) {
+        box(c, 72, 1192, 1008, 1424, 30, SURFACE, 0, 0);
+        text(c, "心率详情", 108, 1250, 30, TEXT, true, Paint.Align.LEFT);
+        String[] labels = {"结束时", "平均", "最高"};
+        int[] values = {s.heartCurrent, s.heartAverage, s.heartMax};
+        for (int i = 0; i < values.length; i++) {
+            int x = 228 + i * 312;
+            text(c, labels[i], x, 1308, 24, MUTED, false, Paint.Align.CENTER);
+            String value = values[i] > 0 ? PhoneFormatter.heart(values[i]) + " bpm" : "--";
+            text(c, value, x, 1372, 38, i == 2 ? GREEN : TEXT, true, Paint.Align.CENTER);
+        }
+    }
+
+    private void swingDetail(Canvas c, SessionSummary s) {
+        box(c, 72, 1456, 1008, 1810, 30, SURFACE, 0, 0);
+        text(c, "逐拍趋势", 108, 1510, 30, TEXT, true, Paint.Align.LEFT);
+        text(c, "强度", 794, 1510, 24, GREEN, true, Paint.Align.RIGHT);
+        text(c, "球速", 970, 1510, 24, ORANGE, true, Paint.Align.RIGHT);
+        paint.setColor(Color.rgb(48, 57, 44));
+        for (int y = 1552; y <= 1752; y += 50) c.drawRect(108, y, 970, y + 1, paint);
+        swingSeries(c, s, true, GREEN);
+        swingSeries(c, s, false, ORANGE);
+        String caption = s.swingEventsTruncated ? "记录已截断，显示已保存的 " : "显示已记录的 ";
+        text(c, caption + s.swingEvents.size() + " 拍 · 按挥拍顺序", 108, 1790, 22, MUTED, false, Paint.Align.LEFT);
+    }
+
+    private void swingSeries(Canvas c, SessionSummary s, boolean intensity, int color) {
+        Path path = new Path();
+        int count = s.swingEvents.size();
+        for (int i = 0; i < count; i++) {
+            SwingEvent event = s.swingEvents.get(i);
+            double ratio = intensity ? event.intensity / 100 : event.estimatedSpeedKmh / 160;
+            float x = count == 1 ? 539 : 108 + 862f * i / (count - 1);
+            float y = 1752 - (float) (200 * Math.max(0, Math.min(1, ratio)));
+            if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            if (count == 1) { paint.setColor(color); c.drawCircle(x, y, 5, paint); }
+        }
+        if (count > 1) {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(4);
+            paint.setColor(color);
+            c.drawPath(path, paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
     }
 
     private void footer(Canvas c) {
@@ -138,9 +199,6 @@ final class ShareCardRenderer {
     }
 
     private static String f1(double value) { return String.format(Locale.CHINA, "%.1f", value); }
-    private static String safeId(String id) {
-        return id != null && id.matches("[A-Za-z0-9][A-Za-z0-9._-]{0,63}") ? id : "session";
-    }
     private static void prune(File dir) {
         File[] files = dir.listFiles(); if (files == null || files.length < 10) return;
         java.util.Arrays.sort(files, new java.util.Comparator<File>() {

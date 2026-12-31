@@ -159,8 +159,14 @@ public final class SwingDetector {
     private int swingCount;
     private boolean capturingPeak;
     private long peakCaptureEndNs;
+    private long lastCaptureSampleNs = Long.MIN_VALUE;
     private double peakAcceleration;
     private double peakGyroscope;
+    private double peakAbsGz;
+    private float signedPeakGz;
+    private double integratedGx;
+    private double integratedGy;
+    private double integratedGz;
     private long peakTimestampNs;
     private float peakAx, peakAy, peakAz, peakGx, peakGy, peakGz;
 
@@ -199,8 +205,14 @@ public final class SwingDetector {
         swingCount = 0;
         capturingPeak = false;
         peakCaptureEndNs = Long.MIN_VALUE;
+        lastCaptureSampleNs = Long.MIN_VALUE;
         peakAcceleration = 0.0;
         peakGyroscope = 0.0;
+        peakAbsGz = 0.0;
+        signedPeakGz = 0.0f;
+        integratedGx = 0.0;
+        integratedGy = 0.0;
+        integratedGz = 0.0;
     }
 
     public Result update(
@@ -235,7 +247,7 @@ public final class SwingDetector {
                     * (1.0 - Math.exp(-Math.max(0.0,
                     peakCombined - config.combinedThreshold) / 8.0)), 1.0, 99.0);
             return new Result(true,
-                    classify(peakAx, peakAy, peakAz, peakGx, peakGy, peakGz),
+                    classifyWindow(),
                     intensity, peakAcceleration, peakGyroscope, peakTimestampNs);
         }
 
@@ -271,8 +283,14 @@ public final class SwingDetector {
         lastSwingTimestampNs = timestampNs;
         capturingPeak = true;
         peakCaptureEndNs = timestampNs + PEAK_CAPTURE_NS;
+        lastCaptureSampleNs = Long.MIN_VALUE;
         peakAcceleration = 0.0;
         peakGyroscope = 0.0;
+        peakAbsGz = 0.0;
+        signedPeakGz = 0.0f;
+        integratedGx = 0.0;
+        integratedGy = 0.0;
+        integratedGz = 0.0;
         capturePeak(timestampNs, accelerationDeviation, gyroscopeMotion,
                 ax, ay, az, gx, gy, gz);
         return new Result(false, SwingClass.OTHER, 0.0,
@@ -282,6 +300,19 @@ public final class SwingDetector {
     private void capturePeak(long timestampNs,
             double accelerationDeviation, double gyroscopeMotion,
             float ax, float ay, float az, float gx, float gy, float gz) {
+        double dtSeconds = 0.02;
+        if (lastCaptureSampleNs != Long.MIN_VALUE && timestampNs > lastCaptureSampleNs) {
+            dtSeconds = clamp((timestampNs - lastCaptureSampleNs) / 1_000_000_000.0,
+                    0.001, 0.05);
+        }
+        lastCaptureSampleNs = timestampNs;
+        integratedGx += gx * dtSeconds;
+        integratedGy += gy * dtSeconds;
+        integratedGz += gz * dtSeconds;
+        if (Math.abs(gz) >= peakAbsGz) {
+            peakAbsGz = Math.abs(gz);
+            signedPeakGz = gz;
+        }
         peakAcceleration = Math.max(peakAcceleration, accelerationDeviation);
         if (gyroscopeMotion >= peakGyroscope) {
             peakGyroscope = gyroscopeMotion;
@@ -291,12 +322,14 @@ public final class SwingDetector {
         }
     }
 
-    private SwingClass classify(
-            float ax, float ay, float az,
-            float gx, float gy, float gz) {
-        if (Math.abs(gz) >= config.gyroscopeThreshold
-                && Math.abs(gz) >= Math.abs(gx) * 0.50) {
-            boolean forehandDirection = config.rightHanded ? gz < 0.0f : gz > 0.0f;
+    private SwingClass classifyWindow() {
+        double absIntZ = Math.abs(integratedGz);
+        double absIntX = Math.abs(integratedGx);
+        boolean hasSignificantZ = absIntZ >= 0.14 || peakAbsGz >= config.gyroscopeThreshold;
+        boolean zDominatesX = absIntZ >= absIntX * 0.40;
+        if (hasSignificantZ && zDominatesX) {
+            double directionZ = integratedGz != 0.0 ? integratedGz : signedPeakGz;
+            boolean forehandDirection = config.rightHanded ? directionZ < 0.0 : directionZ > 0.0;
             return forehandDirection ? SwingClass.FOREHAND : SwingClass.BACKHAND;
         }
         return SwingClass.OTHER;

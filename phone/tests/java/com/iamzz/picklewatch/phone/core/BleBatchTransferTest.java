@@ -41,8 +41,22 @@ public final class BleBatchTransferTest {
     }
    });
    SessionRepository repo=new SessionRepository(new File(dir,"phone"));
-   BleStoredTransfer.Result stored=BleStoredTransfer.store(repo,c.takeCompletedEnvelope(),now);
+   final List<String> savedIds=new ArrayList<>();
+   BleStoredTransfer.Saved observer=new BleStoredTransfer.Saved(){
+    public void accept(String id){savedIds.add(id);throw new IllegalStateException("export unavailable");}
+   };
+   BleStoredTransfer.Result stored=BleStoredTransfer.store(repo,c.takeCompletedEnvelope(),now,observer);
+   check(savedIds.size()==5,"export failure does not block durable ACK");
+   SessionSummary sample=repo.find("batch-test-0",now);
+   HealthWorkout workout=new HealthWorkout(sample);
+   check(workout.start==now-60000 && workout.end==now && workout.calories==7350,"exact times and energy units");
+   check(workout.notes.contains("挥拍 "+sample.swings) && workout.notes.contains(sample.scoreUs+":"+sample.scoreOpponent),"notes");
+   check(workout.clientId.equals(new HealthWorkout(sample.withScores(1,2)).clientId),"stable client ID");
    check(stored.recordCount==5 && repo.list(now).size()==5 && transportStarts[0]==1,"one receive lifecycle stores five games");
+   check(repo.healthIds().size()==5,"history independent of new delivery callbacks");
+   repo.updateScores(sample,11,7,now);
+   HealthWorkout edited=new HealthWorkout(repo.find(sample.id,now));
+   check(edited.notes.contains("比分 11:7") && edited.clientId.equals(workout.clientId),"backfill corrected score");
    BleAckGate gate=new BleAckGate();gate.finalSubmitted(true);
    check(gate.accept(transfer.id,transfer.envelope,stored.ack),"full batch bound ACK");
    check(!gate.takeSuccess(),"no delete before END confirmation");gate.finalConfirmed(true);
@@ -52,7 +66,8 @@ public final class BleBatchTransferTest {
    Files.write(new File(watch,"unrelated.json").toPath(),json("unrelated",now).getBytes(StandardCharsets.UTF_8));
    for(BleBatchProtocol.Entry e:parsed)check(PendingSessionRepository.removeAcknowledged(watch,e.id,e.jsonUtf8),"only ACKed exact originals removed");
    check(new File(watch,"unrelated.json").isFile(),"unrelated pending preserved");
-   BleStoredTransfer.Result duplicate=BleStoredTransfer.store(repo,transfer.envelope,now);
+   BleStoredTransfer.Result duplicate=BleStoredTransfer.store(repo,transfer.envelope,now,observer);
+   check(savedIds.size()==5,"no duplicate enqueue");
    check(java.util.Arrays.equals(stored.ack,duplicate.ack)&&repo.list(now).size()==5,"lost ACK/retry idempotent");
    byte[] changed=transfer.envelope.clone();changed[changed.length-1]^=1;
    check(!BleSyncProtocol.verifyAck(transfer.id,changed,stored.ack),"modified batch ACK rejected");

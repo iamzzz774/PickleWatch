@@ -1,6 +1,14 @@
 package com.iamzz.picklewatch.phone;
 public final class PhoneUiInteractionTest {
  public static void main(String[] args) throws Exception {
+  phonePull();
+  for (int width : new int[]{320,360,393,412,480}) {
+   for (float scale : new float[]{.85f,1f,1.15f,1.3f,1.5f,1.8f,2f}) {
+    int columns = PhoneInsetGeometry.metricColumns(width,scale);
+    check((width-56)/(columns+.12f) >= 60*scale,"metric width at " + width + " / " + scale);
+   }
+  }
+  check(PhoneInsetGeometry.metricColumns(360,1f)==4 && PhoneInsetGeometry.metricColumns(360,1.5f)==2,"adaptive metric rows");
   detailActions();
   dayActions();
   tcxFileContract();
@@ -10,12 +18,49 @@ public final class PhoneUiInteractionTest {
   check(PhoneScrollBehavior.isDoubleTap(100,400,0,0),"boundary accepted");
   check(!PhoneScrollBehavior.isDoubleTap(100,421,0,0),"timeout rejected");
   check(!PhoneScrollBehavior.isDoubleTap(100,200,19,0),"movement rejected");
-  check(PhoneInsetGeometry.toolbarHeight(56, 0) == 56, "toolbar base height");
-  check(PhoneInsetGeometry.toolbarHeight(56, 96) == 152, "tall cutout toolbar height");
-  check(PhoneInsetGeometry.TOOLBAR_HORIZONTAL_PADDING_DP == 20, "generous horizontal padding");
+  check(PhoneInsetGeometry.toolbarHeight(PhoneInsetGeometry.TOOLBAR_HEIGHT_DP, 0) == 50, "toolbar base height");
+  check(PhoneInsetGeometry.toolbarHeight(PhoneInsetGeometry.TOOLBAR_HEIGHT_DP, 96) == 146, "tall cutout toolbar height");
+  check(PhoneInsetGeometry.TOOLBAR_HORIZONTAL_PADDING_DP == 16, "compact horizontal padding");
   check(0xFFDFFF3F==0xFFDFFF3F,"accent preserved");
   check(0xFF182E30==0xFF182E30,"dark blue-gray surface");
   System.out.println("PhoneUiInteractionTest PASS sticky-header/toolbar-insets/doubletap/detail-actions/timeline-absence/background-receive");
+ }
+ private static void phonePull() {
+  com.iamzz.picklewatch.phone.core.PhonePull g = new com.iamzz.picklewatch.phone.core.PhonePull();
+  g.down(true,0,0);
+  float last=0;
+  for (int d=8;d<=512;d++) {
+   check(g.move(0,d) && g.offset() > last && g.offset()<44,"bounded resistance");
+   check(g.fraction()==Math.min(d/64f,1f) && g.ready()==(d>=64),"ring and threshold");
+   last=g.offset();
+  }
+  check(g.move(0,32) && g.fraction()==.5f && g.offset()==14f,"reverse drag");
+  g.cancel(); check(g.offset()==0 && g.fraction()==0,"cancel clears ring");
+  last=1;
+  for(int i=0;i<=100;i++) {
+   float h=com.iamzz.picklewatch.phone.core.PhonePull.recoil(i/100f);
+   check(h>=0 && h<=last,"monotone recoil"); last=h;
+  }
+  check(last==0,"rest");
+  System.out.println("PhonePull animation PASS resistance/threshold/retract/cancel/recoil");
+  g.down(true,30,50);
+  check(g.move(30,114) && g.ready() && g.release(30,114),"64dp threshold");
+  check(!g.release(30,114),"one shot");
+  g.down(true,0,0); g.move(0,63); check(!g.release(0,63),"short");
+  g.down(true,0,0); g.move(0,80); check(!g.release(0,25),"retract");
+  g.down(false,0,0); g.move(0,90); check(!g.release(0,90),"scroll top required");
+  g.down(true,0,0); g.move(0,-16); g.move(0,90); check(!g.release(0,90),"up first");
+  g.down(true,0,0); g.move(64,70); check(!g.release(0,90),"diagonal");
+  g.down(true,0,0); g.move(0,90); g.cancel(); check(!g.release(0,90),"cancel/multitouch");
+  com.iamzz.picklewatch.phone.core.PhonePull.Window win = new com.iamzz.picklewatch.phone.core.PhonePull.Window();
+  check(!win.active(1) && win.open(100) && !win.open(500),"no passive pull or duplicate");
+  check(win.active(12099) && !win.active(12100) && win.expire(12100) && !win.expire(12101),"deadline");
+  check(win.open(13000),"retry"); win.close(); check(!win.active(13001),"single peer");
+  check(!com.iamzz.picklewatch.protocol.BleSyncProtocol.isSessionDiscoveryMarker(
+        com.iamzz.picklewatch.protocol.BleSyncProtocol.pullMarker()),"no auto-push from idle");
+  check(!java.util.Arrays.equals(com.iamzz.picklewatch.protocol.BleSyncProtocol.emptyReply(),
+        com.iamzz.picklewatch.protocol.BleSyncProtocol.pullMarker()),"distinct empty response");
+  System.out.println("PhonePull PASS threshold/retract/scroll/multitouch/one-shot/timeout/marker separation");
  }
  private static void conciseCopy() throws Exception {
   java.nio.file.Path root = java.nio.file.Paths.get(System.getProperty("picklewatch.root", "."));
@@ -39,7 +84,14 @@ public final class PhoneUiInteractionTest {
   check(detail.contains("content.addView(header"), "toolbar is first child extracted by sticky shell");
   check(detail.contains("chooseTcxExport(session)"), "menu preserves candidate export dialog");
   check(detail.contains("confirmDelete(session)"), "delete still confirms");
-  check(!detail.contains("生成本局分享图") && !detail.contains("content.addView(tcx") && !detail.contains("content.addView(share"), "no duplicate bottom actions");
+  check(detail.contains("generateAndShare(session, share)"), "single share directly generates the long image");
+  String single = main.substring(main.indexOf("private void generateAndShare("), main.indexOf("private static String dayShareDescription("));
+  check(!main.contains("chooseSingleShare") && !single.contains("setItems") && single.contains("Intent.createChooser(send, \"分享长图\")"), "no format picker; system chooser is retained");
+  check(single.contains("FLAG_GRANT_READ_URI_PERMISSION") && single.contains("image/png"), "system image share uses read-only grant");
+  String cards = new String(java.nio.file.Files.readAllBytes(root.resolve("phone/src/com/iamzz/picklewatch/phone/ShareCardRenderer.java")), "UTF-8");
+  check(cards.contains("score(c, s)") && cards.contains("heartDetail(c, s);")
+          && !cards.contains("longImage") && cards.contains("trend = !s.swingEvents.isEmpty()")
+          && cards.contains("if (trend) swingDetail(c, s)"), "long image only, with corrected scores and real trends");
   String ui = new String(java.nio.file.Files.readAllBytes(root.resolve("phone/src/com/iamzz/picklewatch/phone/PhoneUi.java")), "UTF-8");
   check(ui.contains("dp(activity, 48), dp(activity, 48)"), "48dp targets");
   check(ui.indexOf("root.addView(stickyHeader") < ui.indexOf("scroll.addView(content"), "header outside scrolling content");

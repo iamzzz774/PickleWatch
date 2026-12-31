@@ -11,16 +11,16 @@ import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 
-/** Read-only provider restricted to generated TCX files under cache/tcx_exports. */
+/** Read-only provider restricted to generated TCX and ZIP files. */
 public final class TcxExportProvider extends ContentProvider {
     static final String AUTHORITY = "com.iamzz.picklewatch.phone.tcx";
     @Override public boolean onCreate() { return true; }
-    @Override public String getType(Uri uri) { return resolve(uri) == null ? null : com.iamzz.picklewatch.phone.core.TcxFileContract.MIME_TYPE; }
+    @Override public String getType(Uri uri) { return resolve(uri) == null ? null : "zip".equals(uri.getPathSegments().get(0)) ? "application/zip" : com.iamzz.picklewatch.phone.core.TcxFileContract.MIME_TYPE; }
 
     @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read only");
         File file = resolve(uri);
-        if (file == null || !file.isFile()) throw new FileNotFoundException("TCX missing");
+        if (file == null || !file.isFile()) throw new FileNotFoundException("file missing");
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY);
     }
 
@@ -42,10 +42,14 @@ public final class TcxExportProvider extends ContentProvider {
         if (getContext() == null || uri == null || !"content".equals(uri.getScheme())
                 || !AUTHORITY.equals(uri.getAuthority())) return null;
         java.util.List<String> segments = uri.getPathSegments();
-        if (segments.size() != 2 || !"tcx".equals(segments.get(0))
-                || !segments.get(1).matches("[A-Za-z0-9][A-Za-z0-9._-]{0,80}\\.tcx")) return null;
+        if (segments.size() != 2) return null;
+        boolean archive = "zip".equals(segments.get(0));
+        if (archive) {
+            if (!segments.get(1).matches("PickleWatch-[0-9a-f-]{36}[.]zip")) return null;
+        } else if (!"tcx".equals(segments.get(0))
+                || !segments.get(1).matches("[A-Za-z0-9][A-Za-z0-9._-]{0,80}[.]tcx")) return null;
         try {
-            File root = new File(getContext().getCacheDir(), "tcx_exports").getCanonicalFile();
+            File root = new File(getContext().getCacheDir(), archive ? "zip_exports" : "tcx_exports").getCanonicalFile();
             File candidate = new File(root, segments.get(1)).getCanonicalFile();
             return root.equals(candidate.getParentFile()) ? candidate : null;
         } catch (IOException exception) { return null; }

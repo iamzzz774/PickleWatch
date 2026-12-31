@@ -39,6 +39,11 @@ public final class WatchUiFormatTest {
                 0L, TimeZone.getTimeZone("UTC")));
         assertEquals("13:05", WatchUiFormat.systemTime(
                 (13L * 60L + 5L) * 60_000L, TimeZone.getTimeZone("UTC")));
+        TimeZone shanghai = TimeZone.getTimeZone("Asia/Shanghai");
+        long midnight = 16L * 60L * 60_000L;
+        assertEquals("23:59", WatchUiFormat.systemTime(midnight - 1L, shanghai));
+        assertEquals("00:00", WatchUiFormat.systemTime(midnight, shanghai));
+        assertEquals("16:00", WatchUiFormat.systemTime(midnight, TimeZone.getTimeZone("UTC")));
     }
 
     private static void assertEquals(String expected, String actual) {

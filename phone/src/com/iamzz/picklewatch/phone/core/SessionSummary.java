@@ -35,6 +35,14 @@ public final class SessionSummary {
     public final boolean swingEventsTruncated;
     public final String rawJson;
 
+    SessionSummary withScores(int us, int opponent) {
+        return new SessionSummary(id, startedAtMs, endedAtMs, activeMs, swings, cadencePerMinute,
+                averageIntensity, maxIntensity, averageEstimatedSpeedKmh, maxEstimatedSpeedKmh,
+                forehand, backhand, serve, other, heartCurrent, heartAverage, heartMax, us, opponent,
+                rallyCount, currentRallySwings, longestRallySwings, weightKg, estimatedCaloriesKcal,
+                handedness, swingEvents, swingEventsTruncated, rawJson);
+    }
+
     SessionSummary(
             String id,
             long startedAtMs,

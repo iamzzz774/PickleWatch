@@ -122,6 +122,10 @@ public final class BleSyncProtocol {
     private BleSyncProtocol() {
     }
 
+    // Distinct from a watch push: only a deliberate phone pull may subscribe.
+    public static byte[] pullMarker() { return new byte[]{'P','W','R','1'}; }
+    public static byte[] emptyReply() { return new byte[]{'P','W','E','1'}; }
+
     public static byte[] watchDiscoveryMarker() {
         return WATCH_DISCOVERY_MARKER.clone();
     }

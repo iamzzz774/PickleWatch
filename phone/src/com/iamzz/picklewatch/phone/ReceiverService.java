@@ -19,6 +19,7 @@ import java.io.IOException;
 
 /** Persistent foreground-service owner for background BLE receiving. */
 public final class ReceiverService extends Service {
+    static final String ACTION_PULL = "com.iamzz.picklewatch.phone.action.PULL";
     public static final String ACTION_START =
             "com.iamzz.picklewatch.phone.action.START_RECEIVER";
     public static final String ACTION_STOP =
@@ -33,7 +34,8 @@ public final class ReceiverService extends Service {
     private static final String KEY_ENABLED = "enabled";
     private static final String CHANNEL_ID = "ble_receiver";
     private static final int NOTIFICATION_ID = 2301;
-    private static volatile boolean live;
+    private static volatile boolean live, syncing;
+    static boolean syncing() { return syncing; }
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private volatile boolean stopRequested;
@@ -49,9 +51,12 @@ public final class ReceiverService extends Service {
             stopReceiver(true);
             return START_NOT_STICKY;
         }
+        if (ACTION_PULL.equals(action) && server != null) { server.requestPull(); return START_STICKY; }
         preferences(this).edit().putBoolean(KEY_ENABLED, true).apply();
         startForeground(NOTIFICATION_ID, buildNotification("等待手表发送记录"));
+        HealthExport.retry(this);
         startReceiver(startId);
+        if (ACTION_PULL.equals(action) && server != null) server.requestPull();
         return START_STICKY;
     }
 
@@ -151,6 +156,7 @@ public final class ReceiverService extends Service {
     }
 
     private void setState(boolean running, String status) {
+        syncing = running && server != null && server.syncing();
         live = running;
         getSharedPreferences(PREFERENCES, MODE_PRIVATE)
                 .edit().putBoolean(KEY_RUNNING, running).putString(KEY_STATUS, status).apply();

@@ -5,12 +5,14 @@ import java.util.Collections;
 import java.util.List;
 
 public final class SessionMetrics {
-    public static final long RALLY_GAP_MS = 8_000L;
+    public static final long RALLY_GAP_MS = 5_500L;
     public static final double PICKLEBALL_MET = 6.0;
     public static final int MIN_WEIGHT_KG = 40;
     public static final int MAX_WEIGHT_KG = 150;
     public static final int DEFAULT_WEIGHT_KG = 70;
     public static final double ESTIMATED_RACKET_RADIUS_M = 0.75;
+    public static final double LINEAR_ACCEL_IMPULSE_SECONDS = 0.15;
+    public static final double BALL_EXIT_SPEED_MULTIPLIER = 1.40;
     public static final double MAX_ESTIMATED_SPEED_KMH = 160.0;
     public static final double MAX_INTENSITY = 100.0;
     public static final int MAX_SWING_EVENTS = 512;
@@ -256,6 +258,7 @@ public final class SessionMetrics {
     private int currentRallySwingCount;
     private int longestRallySwingCount;
     private long lastSwingElapsedRealtimeMs = -1L;
+    private boolean pendingNewRallyFromScore;
     private final int bodyWeightKg;
     private final ArrayList<SwingEvent> swingEvents = new ArrayList<SwingEvent>();
     private boolean swingEventsTruncated;
@@ -367,7 +370,9 @@ public final class SessionMetrics {
 
     private void updateRally(long elapsedRealtimeMs) {
         boolean validTimestamp = validElapsedRealtime(elapsedRealtimeMs);
-        boolean startsNewRally = rallyCount == 0 || currentRallySwingCount == 0;
+        boolean startsNewRally = rallyCount == 0
+                || currentRallySwingCount == 0
+                || pendingNewRallyFromScore;
         if (!startsNewRally
                 && validTimestamp
                 && lastSwingElapsedRealtimeMs >= 0L
@@ -375,6 +380,7 @@ public final class SessionMetrics {
                 && elapsedRealtimeMs - lastSwingElapsedRealtimeMs > RALLY_GAP_MS) {
             startsNewRally = true;
         }
+        pendingNewRallyFromScore = false;
 
         if (startsNewRally) {
             rallyCount++;
@@ -411,6 +417,9 @@ public final class SessionMetrics {
 
     public void incrementMyScore() {
         myScore++;
+        if (currentRallySwingCount > 0) {
+            pendingNewRallyFromScore = true;
+        }
     }
 
     public void decrementMyScore() {
@@ -419,6 +428,9 @@ public final class SessionMetrics {
 
     public void incrementOpponentScore() {
         opponentScore++;
+        if (currentRallySwingCount > 0) {
+            pendingNewRallyFromScore = true;
+        }
     }
 
     public void decrementOpponentScore() {
@@ -600,6 +612,23 @@ public final class SessionMetrics {
         double safeRate = finiteNonNegative(wristAngularRateRadPerSecond);
         return finiteInRange(
                 safeRate * ESTIMATED_RACKET_RADIUS_M * 3.6,
+                0.0, MAX_ESTIMATED_SPEED_KMH);
+    }
+
+    /**
+     * Heuristic ball exit speed combining wrist rotational leverage and linear
+     * acceleration impulse, scaled by USA Pickleball PBCoR (~0.40) collision factor.
+     * Not a calibrated radar measurement.
+     */
+    public static double estimateBallSpeedKmh(
+            double wristAngularRateRadPerSecond,
+            double peakLinearAccelerationMps2) {
+        double safeRate = finiteNonNegative(wristAngularRateRadPerSecond);
+        double safeAccel = finiteNonNegative(peakLinearAccelerationMps2);
+        double paddleSpeedMps = safeRate * ESTIMATED_RACKET_RADIUS_M
+                + safeAccel * LINEAR_ACCEL_IMPULSE_SECONDS;
+        return finiteInRange(
+                paddleSpeedMps * BALL_EXIT_SPEED_MULTIPLIER * 3.6,
                 0.0, MAX_ESTIMATED_SPEED_KMH);
     }
 

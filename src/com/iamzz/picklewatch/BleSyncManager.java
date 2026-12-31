@@ -64,6 +64,48 @@ final class BleSyncManager {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ThreadPoolExecutor executor;
     private boolean preparing;
+    // The idle endpoint uses the same encrypted GATT schema, never a record payload.
+    private MainActivity pullOwner;
+    private boolean servingPull, emptyPull, pullRequested;
+
+    void listen(MainActivity owner) {
+        if (pullOwner != null || activeCallback != null || preparing || !owner.canAcceptPull()) return;
+        pullOwner = owner;
+        try {
+            startPeripheral(null, null, new Callback() { @Override public void onComplete(BleSyncResult result) {
+                if (activeCallback == null && pullOwner == owner) pullOwner = null;
+                owner.updateSyncDisplay();
+                if (owner.canAcceptPull()) owner.retryPullListener();
+            }}, false, "");
+        } catch (RuntimeException unavailable) {
+            if (activeCallback != null) fail("蓝牙暂不可用");
+            else { pullOwner = null; owner.retryPullListener(); }
+        }
+    }
+
+    void stopListening(MainActivity owner) {
+        if (pullOwner == owner) { pullOwner = null; fail("已退出等待"); }
+    }
+
+    private void beginPull() {
+        MainActivity owner = pullOwner;
+        if (owner == null || !owner.canAcceptPull()) { fail("当前无法同步"); return; }
+        pullOwner = null;
+        servingPull = true;
+        if (!owner.startPhoneBatch()) {
+            emptyPull = true;
+            frames = Collections.singletonList(BleSyncProtocol.emptyReply());
+            stage("未收到手机响应", BleTransferPolicy.RECEIVE_IDLE_MS);
+            sendNextFrame();
+        }
+    }
+
+    private void sendEnvelope() {
+        frames = BleSyncProtocol.frames(envelope, maximumNotifyBytes);
+        frameIndex = 0;
+        stage("数据帧确认超时，记录已保留", BleTransferPolicy.RECEIVE_IDLE_MS);
+        sendNextFrame();
+    }
     private Callback activeCallback;
     private String activeSessionId;
     private byte[] envelope;
@@ -136,8 +178,12 @@ final class BleSyncManager {
                 });
     }
 
+    static boolean pullConnecting() {
+        return instance != null && instance.pullOwner != null && instance.phone != null;
+    }
+
     static boolean isTransferInProgress() {
-        return instance != null && (instance.preparing || instance.activeCallback != null);
+        return instance != null && (instance.preparing || (instance.activeCallback != null && instance.pullOwner == null));
     }
 
     void syncBatch(List<PendingBatchSnapshot.Source> sources, BatchCallback callback) {
@@ -156,16 +202,23 @@ final class BleSyncManager {
                     "运动结束后再同步，记录已保留"), null);
             return;
         }
-        if (preparing || activeCallback != null) {
+        if (pullOwner != null) stopListening(pullOwner);
+        final boolean reuse = servingPull && !emptyPull && envelope == null && batch && notificationsEnabled;
+        if (preparing || (activeCallback != null && !reuse)) {
             callback.onComplete(new BleSyncResult(BleSyncResult.State.IN_PROGRESS,
                     "已有蓝牙同步任务，请等待完成后手动重试"), null);
             return;
         }
         preparing = true;
-        final long preparationGeneration = epoch.next();
+        final long preparationGeneration = reuse ? epoch.current() : epoch.next();
+        if (reuse) {
+            activeCallback = new Callback() { @Override public void onComplete(BleSyncResult result) { callback.onComplete(result, null); }};
+            stage("读取打包记录超时，记录已保留", 8000L);
+        }
         mainHandler.postAtTime(epoch.guard(preparationGeneration, new Runnable() {
             @Override public void run() {
                 if (!preparing) return;
+                if (reuse) { fail("读取打包记录超时，记录已保留"); return; }
                 preparing = false;
                 epoch.next();
                 mainHandler.removeCallbacksAndMessages(sessionTasks);
@@ -191,7 +244,7 @@ final class BleSyncManager {
                         sessionTasks = new Object();
                         BleBatchProtocol.send(transfer, new BleBatchProtocol.Transport() {
                             @Override public void send(final BleBatchProtocol.Transfer selected) {
-                                startPeripheral(selected.envelope, selected.id, new Callback() {
+                                Callback done = new Callback() {
                                     @Override public void onComplete(BleSyncResult result) {
                                         if (result.isSuccess()) {
                                             SharedPreferences.Editor editor = preferences().edit();
@@ -201,13 +254,23 @@ final class BleSyncManager {
                                         }
                                         callback.onComplete(result, selected);
                                     }
-                                }, false, "已通过蓝牙同步 " + selected.entries.size() + " 条原始记录");
+                                };
+                                String message = "已通过蓝牙同步 " + selected.entries.size() + " 条原始记录";
+                                if (reuse) {
+                                    activeCallback = done;
+                                    activeSessionId = selected.id;
+                                    envelope = selected.envelope;
+                                    successMessage = message;
+                                    watchdog(preparationGeneration);
+                                    sendEnvelope();
+                                } else startPeripheral(selected.envelope, selected.id, done, false, message);
                             }
                         });
                     }});
                 } catch (final Exception exception) {
                     mainHandler.post(new Runnable() { @Override public void run() {
                         if (!epoch.isCurrent(preparationGeneration)) return;
+                        if (reuse) { fail("无法打包记录，记录已保留"); return; }
                         preparing = false;
                         epoch.next();
                         mainHandler.removeCallbacksAndMessages(sessionTasks);
@@ -219,6 +282,7 @@ final class BleSyncManager {
                 }
             }});
         } catch (RuntimeException busy) {
+            if (reuse) { fail("无法启动同步，记录已保留"); return; }
             preparing = false;
             epoch.next();
             releaseTransferProtection();
@@ -257,7 +321,7 @@ final class BleSyncManager {
         serverCallback = createServerCallback(generation, exactServer);
         advertiseCallback = createAdvertiseCallback(generation);
         deadlines.start(SystemClock.elapsedRealtime(), "未找到手机接收端，记录已保留，请手动重试", BleTransferPolicy.DISCOVERY_MS);
-        watchdog(generation);
+        if (pullOwner == null) watchdog(generation);
         try {
             gattServer = manager.openGattServer(appContext, serverCallback);
             exactServer[0] = gattServer;
@@ -329,6 +393,7 @@ final class BleSyncManager {
                     return;
                 }
                 phone = device;
+                if (pullOwner != null) { pullOwner.updateSyncDisplay(); watchdog(generation); }
                 deadlines.connected(SystemClock.elapsedRealtime());
                 stage("等待手机订阅超时，记录已保留", BleTransferPolicy.SERVICE_MS + BleTransferPolicy.MTU_MS + BleTransferPolicy.SUBSCRIBE_MS);
                 stopAdvertising();
@@ -359,7 +424,7 @@ final class BleSyncManager {
                     && CCCD_UUID.equals(descriptor.getUuid())
                     && descriptor.getCharacteristic() == dataCharacteristic
                     && isActiveAllowedPeer(device) && maximumNotifyBytes >= 32
-                    && !notificationsEnabled
+                    && !notificationsEnabled && (pullOwner == null || pullRequested)
                     && Arrays.equals(BluetoothGattDescriptor.ENABLE_INDICATION_VALUE, copiedValue);
             if (valid) valid = WatchPeerStore.isAllowed(appContext, device);
             sendResponse(device, requestId, responseNeeded,
@@ -367,11 +432,8 @@ final class BleSyncManager {
             if (valid) {
                 phone = device;
                 notificationsEnabled = true;
-                frames = BleSyncProtocol.frames(envelope, maximumNotifyBytes);
-                frameIndex = 0;
-                Log.i(TAG, "phone subscribed frames=" + frames.size());
-                stage("数据帧确认超时，记录已保留", BleTransferPolicy.RECEIVE_IDLE_MS);
-                sendNextFrame();
+                if (pullOwner != null) beginPull();
+                else sendEnvelope();
             }
             }});
         }
@@ -386,6 +448,7 @@ final class BleSyncManager {
                 fail("手机未确认蓝牙数据帧，记录已保留");
                 return;
             }
+            if (emptyPull) { finish(new BleSyncResult(BleSyncResult.State.SUCCESS, "没有待同步记录")); return; }
             deadlines.progress(SystemClock.elapsedRealtime());
             if (frames != null && frameIndex == frames.size() - 1) ackGate.finalConfirmed(true);
             frameIndex++;
@@ -403,10 +466,19 @@ final class BleSyncManager {
             final byte[] copiedValue = value == null ? null : value.clone();
             mainHandler.post(new Runnable() { @Override public void run() {
                 if (!epoch.matches(generation, exactServer[0], gattServer) || activeCallback == null) return;
+            if (pullOwner != null) {
+                boolean request = characteristic == ackCharacteristic && !preparedWrite && offset == 0
+                        && responseNeeded && !pullRequested && isActiveAllowedPeer(device)
+                        && pullOwner.canAcceptPull() && Arrays.equals(copiedValue, BleSyncProtocol.pullMarker());
+                if (request) pullRequested = true;
+                sendResponse(device, requestId, responseNeeded,
+                        request ? BluetoothGatt.GATT_SUCCESS : BluetoothGatt.GATT_FAILURE);
+                return;
+            }
             boolean valid = characteristic == ackCharacteristic && !preparedWrite && offset == 0
                     && isActiveAllowedPeer(device)
                     && WatchPeerStore.isAllowed(appContext, device)
-                    && ackGate.accept(activeSessionId, envelope, copiedValue);
+                    && envelope != null && ackGate.accept(activeSessionId, envelope, copiedValue);
             sendResponse(device, requestId, responseNeeded,
                     valid ? BluetoothGatt.GATT_SUCCESS : BluetoothGatt.GATT_FAILURE);
             if (valid) completeIfAcknowledged();
@@ -418,12 +490,13 @@ final class BleSyncManager {
     private void startAdvertising() {
         if (activeCallback == null || advertiser == null || advertising) return;
         AdvertiseSettings settings = new AdvertiseSettings.Builder()
-                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY)
+                .setAdvertiseMode(pullOwner == null ? AdvertiseSettings.ADVERTISE_MODE_LOW_LATENCY
+                        : AdvertiseSettings.ADVERTISE_MODE_LOW_POWER)
                 .setConnectable(true).setTimeout(0)
                 .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_MEDIUM).build();
         AdvertiseData data = new AdvertiseData.Builder().setIncludeDeviceName(false)
                 .addManufacturerData(BleSyncProtocol.DISCOVERY_MANUFACTURER_ID,
-                        BleSyncProtocol.watchDiscoveryMarker()).build();
+                        pullOwner == null ? BleSyncProtocol.watchDiscoveryMarker() : BleSyncProtocol.pullMarker()).build();
         AdvertiseData response = new AdvertiseData.Builder().setIncludeDeviceName(false)
                 .addServiceUuid(ParcelUuid.fromString(BleSyncProtocol.SERVICE_UUID)).build();
         try { advertiser.startAdvertising(settings, data, response, advertiseCallback); }
@@ -494,6 +567,8 @@ final class BleSyncManager {
         String sessionId = activeSessionId;
         if (callback == null) return;
         activeCallback = null;
+        preparing = servingPull = emptyPull = pullRequested = false;
+        pullOwner = null;
         activeSessionId = null;
         epoch.next();
         mainHandler.removeCallbacksAndMessages(sessionTasks);

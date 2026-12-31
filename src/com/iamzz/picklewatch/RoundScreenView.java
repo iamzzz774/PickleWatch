@@ -330,7 +330,7 @@ public final class RoundScreenView extends View implements Surface {
                 cancelGesture(false); gestureGeneration++;
                 gesture.down(f,x,y,SystemClock.uptimeMillis(),
                         scene.pullToSync && previousScene == null);
-                if (gesture.timed()) { parentIntercept(true); handler.post(ticker); }
+                if (gesture.timed()) { parentIntercept(true); handler.post(ticker); invalidate(); }
                 return true;
             case MotionEvent.ACTION_POINTER_DOWN:
                 gestureGeneration++; cancelGesture(false); return true;

@@ -9,7 +9,7 @@ public final class WorkoutSummaryDisplayTest {
         if(!data[0][1].equals("11 : 9") || !data[1][1].equals("00:18:42")) throw new AssertionError("score/duration");
         boolean speed=false,heart=false;
         for(String[] stat:data) {
-            if(stat[0].equals("最快拍速·估算")) speed=stat[1].equals("123 km/h");
+            if(stat[0].equals("最快球速·估算")) speed=stat[1].equals("123 km/h");
             if(stat[0].equals("平均心率")) heart=stat[1].equals("-- bpm");
         }
         if(!speed || !heart) throw new AssertionError("estimate/missing HR contract");

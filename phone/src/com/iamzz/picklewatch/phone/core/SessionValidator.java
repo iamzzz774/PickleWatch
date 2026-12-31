@@ -15,7 +15,8 @@ public final class SessionValidator {
     private static final long EARLIEST_TIMESTAMP_MS = 1_577_836_800_000L; // 2020-01-01 UTC
     private static final long FUTURE_TOLERANCE_MS = 24L * 60L * 60L * 1000L;
     private static final long MAX_SESSION_WALL_MS = 7L * 24L * 60L * 60L * 1000L;
-    private static final int EXPECTED_RALLY_GAP_MS = 8_000;
+    private static final int LEGACY_RALLY_GAP_MS = 8_000;
+    private static final int EXPECTED_RALLY_GAP_MS = 5_500;
     private static final double EXPECTED_CALORIE_MET = 6.0;
     private static final double CALORIE_ROUNDING_TOLERANCE_KCAL = 0.05;
     private static final Set<String> ALLOWED_FIELDS = new HashSet<String>(Arrays.asList(
@@ -117,8 +118,9 @@ public final class SessionValidator {
             requiredTrue(values, "speed_estimated");
             String speedSource = requiredString(values, "speed_source", 1, 80);
             if (!"wrist_gyroscope_effective_radius".equals(speedSource)
-                    && !"wrist_gyroscope_peak_window_effective_radius".equals(speedSource)) {
-                throw new ValidationException("拍速估算来源无效");
+                    && !"wrist_gyroscope_peak_window_effective_radius".equals(speedSource)
+                    && !"wrist_imu_fused_ball_speed".equals(speedSource)) {
+                throw new ValidationException("球速估算来源无效");
             }
             if (requiredNumber(values, "speed_effective_radius_m")
                     .compareTo(BigDecimal.valueOf(0.75)) != 0) {
@@ -158,10 +160,15 @@ public final class SessionValidator {
                 || longestRally < currentRally)) {
             throw new ValidationException("回合汇总关系无效");
         }
-        if (requiredLong(values, "rally_gap_ms") != EXPECTED_RALLY_GAP_MS) {
-            throw new ValidationException("回合间隔常量必须为 8000 ms");
+        long rallyGapMs = requiredLong(values, "rally_gap_ms");
+        if (rallyGapMs != EXPECTED_RALLY_GAP_MS && rallyGapMs != LEGACY_RALLY_GAP_MS) {
+            throw new ValidationException("回合间隔常量必须为 5500 ms 或 8000 ms");
         }
-        requiredExactString(values, "rally_inference_source", "wrist_motion_only");
+        String rallySource = requiredString(values, "rally_inference_source", 1, 64);
+        if (!"wrist_motion_only".equals(rallySource)
+                && !"wrist_motion_and_score".equals(rallySource)) {
+            throw new ValidationException("回合推断来源无效");
+        }
         int weight = rangedInt(values, "weight_kg", 40, 150);
         double calories = rangedDouble(
                 values, "estimated_calories_kcal", 0.0, 100_000.0);

@@ -14,6 +14,7 @@ public final class PhoneCoreTest {
     private static final long NOW_MS = 1_800_000_000_000L;
 
     public static void runAll() {
+        archiveRoundTrip();
         estimatesCaloriesFromPhoneWeight();
         parsesStrictJson();
         validatesCompleteSummaryAndRanges();
@@ -27,6 +28,84 @@ public final class PhoneCoreTest {
         formatsDatesDurationsAndMissingHeartRate();
         groupsSessionsByLocalDayAndAggregates();
         deletesOnlySafeRequestedRecord();
+        correctsScoresWithoutChangingSyncPayload();
+    }
+
+    private static void archiveRoundTrip() {
+        File dir = null;
+        try {
+            dir = java.nio.file.Files.createTempDirectory("local-archive").toFile();
+            SessionRepository src = new SessionRepository(new File(dir,"source"));
+            SessionRepository dest = new SessionRepository(new File(dir,"dest"));
+            File zip = new File(dir,"test.zip");
+            assertEquals(0, LocalArchive.write(zip,src,NOW_MS), "empty export");
+            SessionSummary s = SessionValidator.parseAndValidate(validJsonWithEvents("edited"), NOW_MS);
+            src.store(s); src.updateScores(s,0,12,NOW_MS);
+            src.store(SessionValidator.parseAndValidate(validJson("other",2), NOW_MS));
+            File damaged = new File(dir,"source/synced_sessions/legacy.json");
+            java.nio.file.Files.write(damaged.toPath(), new byte[]{123});
+            assertEquals(2, LocalArchive.write(zip,src,NOW_MS), "valid sessions despite invalid file");
+            assertEquals(1, LocalArchive.export(zip,src,NOW_MS).skipped, "report skipped count");
+            assertTrue(damaged.isFile(), "keep unreadable originals");
+            assertTrue(LocalArchive.merge(zip,dest,NOW_MS).contains("新增 2"), "restore");
+            SessionSummary restored = dest.find(s.id,NOW_MS);
+            assertEquals(s.rawJson,restored.rawJson,"original swings and metrics");
+            assertEquals(0,restored.scoreUs,"zero edit");
+            assertEquals(12,restored.scoreOpponent,"edit");
+            dest.updateScores(restored,9,11,NOW_MS);
+            assertTrue(LocalArchive.merge(zip,dest,NOW_MS).contains("已有 2"), "dedupe");
+            assertEquals(9,dest.find(s.id,NOW_MS).scoreUs,"preserve local change");
+            SessionRepository fresh = new SessionRepository(new File(dir,"fresh"));
+            try (java.io.RandomAccessFile f = new java.io.RandomAccessFile(zip,"rw")) { f.setLength(f.length()-18); }
+            try { LocalArchive.merge(zip,fresh,NOW_MS); throw new AssertionError("truncated ZIP"); }
+            catch (IOException expected) { assertEquals(0,fresh.list(NOW_MS).size(),"no partial restore"); }
+            System.out.println("PASS local ZIP: unreadable file skipped and retained, CRC, empty, round trip, scores, swings, duplicate, truncated");
+        } catch (Exception e) { throw new AssertionError(e); }
+        finally { if (dir != null) deleteRecursively(dir); }
+    }
+
+    private static void correctsScoresWithoutChangingSyncPayload() {
+        try {
+            File root = java.nio.file.Files.createTempDirectory("picklewatch-score-test").toFile();
+            File original = new File(root, "synced_sessions/edit.json");
+            File correction = new File(root, "synced_sessions/edit.score");
+            try {
+                SessionSummary session = SessionValidator.parseAndValidate(validJson("edit", 2), NOW_MS);
+                SessionRepository repository = new SessionRepository(root);
+                assertEquals(SessionRepository.StoreResult.STORED, repository.store(session), "initial sync");
+                byte[] bytes = java.nio.file.Files.readAllBytes(original.toPath());
+                SessionSummary updated = repository.updateScores(session, 0, 12, NOW_MS);
+                assertEquals(0, updated.scoreUs, "zero allowed");
+                assertEquals(12, updated.scoreOpponent, "opponent corrected");
+                assertEquals(session.activeMs, updated.activeMs, "duration retained");
+                assertEquals(session.swings, updated.swings, "swings retained");
+                assertEquals(session.rawJson, updated.rawJson, "raw JSON retained");
+                assertTrue(java.util.Arrays.equals(bytes, java.nio.file.Files.readAllBytes(original.toPath())), "sync bytes unchanged");
+                repository = new SessionRepository(root);
+                assertEquals(12, repository.listNewest(NOW_MS, 1).sessions.get(0).scoreOpponent, "history reload uses edit");
+                assertEquals(12, repository.find("edit", NOW_MS).scoreOpponent, "detail reload uses edit");
+                assertEquals(SessionRepository.StoreResult.ALREADY_EXISTS, repository.store(session), "duplicate sync does not conflict");
+                assertEquals(null, repository.updateScores(session, 5, 6, NOW_MS), "stale edit rejected");
+                try {
+                    repository.updateScores(updated, -1, 10_001, NOW_MS);
+                    throw new AssertionError("invalid scores accepted");
+                } catch (IllegalArgumentException expected) { }
+                assertEquals(10000, repository.updateScores(updated, 10_000, 0, NOW_MS).scoreUs, "re-edit replaces sidecar");
+                assertEquals(10000, repository.find("edit", NOW_MS).scoreUs, "replacement persists");
+                assertTrue(repository.delete("edit"), "delete removes session");
+                assertFalse(correction.exists(), "delete removes edit");
+                assertEquals(null, repository.updateScores(updated, 2, 3, NOW_MS), "deleted session never recreated by edit");
+                repository.store(session);
+                assertEquals(session.scoreOpponent, repository.find("edit", NOW_MS).scoreOpponent, "fresh sync has original score");
+            } finally {
+                correction.delete();
+                original.delete();
+                original.getParentFile().delete();
+                root.delete();
+            }
+        } catch (IOException | SessionValidator.ValidationException failure) {
+            throw new AssertionError(failure);
+        }
     }
 
     private static void estimatesCaloriesFromPhoneWeight() {
@@ -69,6 +148,14 @@ public final class PhoneCoreTest {
                             "wrist_gyroscope_peak_window_effective_radius"), NOW_MS);
             assertNear(32.0, peakWindow.averageEstimatedSpeedKmh, 0.001,
                     "新版峰值窗口拍速来源应向后兼容解析");
+            SessionSummary fusedBall = SessionValidator.parseAndValidate(
+                    validJson("session-ball", 2)
+                            .replace("wrist_gyroscope_effective_radius",
+                                    "wrist_imu_fused_ball_speed")
+                            .replace("\"rally_gap_ms\":8000", "\"rally_gap_ms\":5500")
+                            .replace("wrist_motion_only", "wrist_motion_and_score"), NOW_MS);
+            assertNear(32.0, fusedBall.averageEstimatedSpeedKmh, 0.001,
+                    "新版融合球速与记分切回合来源应正常解析");
         } catch (SessionValidator.ValidationException exception) {
             throw new AssertionError(exception);
         }

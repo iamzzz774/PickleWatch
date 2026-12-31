@@ -38,9 +38,13 @@ public final class ScoreSideTouchTest {
                     check(!target.box.contains(x,y),"probe genuinely outside former score rectangle");
                     RoundInteraction g=new RoundInteraction();g.down(f,x,y,0);
                     Result plus=g.up(f,x,y);check(plus.kind==Kind.ACTION && plus.id.equals(target.cell.id),"new area tap plus1");
-                    g.down(f,x,y,0);Frame refreshed=plan.frame(surface,Double.NaN);g.move(refreshed,x,y,4);
-                    Result minus=g.tick(500,500);check(minus.kind==Kind.LONG && minus.id.equals(target.cell.id),"new area long minus1 after refresh");
-                    check(g.tick(900,500).kind==Kind.NONE && g.up(refreshed,x,y).kind==Kind.NONE,"minus once, never extra plus");
+                    double jx = x + (target == us ? 10 : -10), jy = y - 8;
+                    g.down(f,x,y,0);Frame refreshed=plan.frame(surface,Double.NaN);g.move(refreshed,jx,jy,4);
+                    check(g.tick(250,500).kind==Kind.NONE && g.progress>=0.49,"long-press jitter <=16dp retains press and advances progress");
+                    Result minus=g.tick(500,500);check(minus.kind==Kind.LONG && minus.id.equals(target.cell.id),"new area long minus1 after jitter and refresh");
+                    check(g.tick(900,500).kind==Kind.NONE && g.up(refreshed,jx,jy).kind==Kind.NONE,"minus once, never extra plus");
+                    g.down(f,x,y,0);g.move(f,jx,jy,4);
+                    Result jitterTap=g.up(f,jx,jy);check(jitterTap.kind==Kind.ACTION && jitterTap.id.equals(target.cell.id),"tap jitter <=16dp still scores +1");
                     g.down(f,x,y,0);g.move(f,x+45,y,4);
                     Result swipe=g.up(f,x+45,y);check(swipe.kind==Kind.SWIPE_RIGHT,"swipe not a score");
                     g.down(f,x,y,0);g.move(f,x,y-25,4);check(g.up(f,x,y-25).kind==Kind.NONE,"vertical drag not a score");

@@ -20,7 +20,7 @@ public final class SwingTrendView extends View {
 
     public SwingTrendView(Context context) {
         super(context);
-        setContentDescription("逐拍强度和拍速趋势图");
+        setContentDescription("逐拍强度和球速趋势图");
         setMinimumHeight(dp(150));
     }
 
@@ -59,7 +59,7 @@ public final class SwingTrendView extends View {
         canvas.drawText("强度", left + dp(24), dp(18), paint);
         paint.setColor(PhoneUi.COLOR_ORANGE);
         canvas.drawLine(left + dp(78), dp(14), left + dp(96), dp(14), paint);
-        canvas.drawText("拍速", left + dp(102), dp(18), paint);
+        canvas.drawText("球速", left + dp(102), dp(18), paint);
 
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1));

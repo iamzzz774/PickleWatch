@@ -136,6 +136,11 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())
                     || Intent.ACTION_USER_PRESENT.equals(intent.getAction())) {
                 scheduleWorkoutPageRestore();
+                refreshHomeClock();
+            } else if (Intent.ACTION_TIME_TICK.equals(intent.getAction())
+                    || Intent.ACTION_TIME_CHANGED.equals(intent.getAction())
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(intent.getAction())) {
+                refreshHomeClock();
             }
         }
     };
@@ -237,6 +242,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         batteryReceiverRegistered=true;
         IntentFilter screenFilter = new IntentFilter(Intent.ACTION_SCREEN_ON);
         screenFilter.addAction(Intent.ACTION_USER_PRESENT);
+        screenFilter.addAction(Intent.ACTION_TIME_TICK);
+        screenFilter.addAction(Intent.ACTION_TIME_CHANGED);
+        screenFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
         registerReceiver(screenStateReceiver, screenFilter);
         screenStateReceiverRegistered = true;
         roundLayout = getResources().getBoolean(R.bool.round_variant)
@@ -278,6 +286,75 @@ public class MainActivity extends Activity implements SensorEventListener {
         applyImmersiveMode();
         updateKeepScreenOn();
         applySystemBackPolicy();
+        refreshHomeClock();
+        pullResumed = true;
+        updatePullListener();
+    }
+
+    private boolean pullResumed;
+    private final Runnable retryListener = new Runnable() {
+        @Override public void run() { updatePullListener(); }
+    };
+    boolean canAcceptPull() {
+        return pullResumed && !activityDestroyed && hasWindowFocus() && roundLayout
+                && state == AppState.IDLE && !historyVisible && roundDialogView == null
+                && !batchSyncing && !pendingBatchSyncAfterBlePermission && !pendingSyncAfterBlePermission
+                && pendingSummaryFileAfterBlePermission == null && canSyncNow() && missingBlePermissions().length == 0;
+    }
+    void retryPullListener() {
+        handler.removeCallbacks(retryListener);
+        handler.postDelayed(retryListener, 3500L);
+    }
+    private final com.iamzz.picklewatch.core.SyncDisplay syncDisplay = new com.iamzz.picklewatch.core.SyncDisplay();
+    private CharSequence previousWindowTitle;
+    private boolean protectingSync;
+    private final Runnable displayDeadline = new Runnable() {
+        @Override public void run() { updateSyncDisplay(); }
+    };
+
+    void updateSyncDisplay() {
+        handler.removeCallbacks(displayDeadline);
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean visible = pullResumed && !activityDestroyed && hasWindowFocus()
+                && state == AppState.IDLE && !WorkoutActivity.hasActiveWorkout();
+        boolean busy = syncInProgress() || BleSyncManager.pullConnecting();
+        boolean hold = syncDisplay.hold(now, visible, roundLayout && !historyVisible && roundDialogView == null, busy);
+        Window window = getWindow();
+        if (hold) {
+            if (!protectingSync && com.iamzz.picklewatch.core.SyncDisplay.usesWristHint(Build.MODEL)) {
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                previousWindowTitle = attrs.getTitle();
+                attrs.setTitle("TITLE_KEEP_SCREEN_ON");
+                window.setAttributes(attrs);
+            }
+            protectingSync = true;
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            handler.postDelayed(displayDeadline, busy ? 500L : Math.max(1L, syncDisplay.remaining(now)));
+        } else if (protectingSync) {
+            protectingSync = false;
+            if (previousWindowTitle != null) {
+                WindowManager.LayoutParams attrs = window.getAttributes();
+                attrs.setTitle(previousWindowTitle);
+                window.setAttributes(attrs);
+                previousWindowTitle = null;
+            }
+            if (!WorkoutFlowPolicy.shouldHoldResources(state.name()))
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private void updatePullListener() {
+        updateSyncDisplay();
+        handler.removeCallbacks(retryListener);
+        if (canAcceptPull()) BleSyncManager.get(this).listen(this);
+        else BleSyncManager.get(this).stopListening(this);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        if (hasFocus) refreshHomeClock();
+        updatePullListener();
     }
 
     @Override
@@ -286,6 +363,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.dump(prefix, fd, writer, args);
         // Counts/clock markers only: no raw motion, heart-rate values, or history.
         writer.println(prefix + "PickleWatchDiagnostics state=" + state
+                + " syncDisplay=" + protectingSync
                 + " protected=" + isWorkoutSessionPage()
                 + " sensorsRegistered=" + sensorsRegistered
                 + " acceptedPairs=" + acceptedSensorPairCount
@@ -408,6 +486,8 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     @Override
     protected void onPause() {
+        pullResumed = false;
+        updatePullListener();
         if (roundView != null) roundView.cancelPendingInput();
         if (roundDialogView != null) roundDialogView.cancelPendingInput();
         if (isWorkoutSessionPage()) {
@@ -425,6 +505,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        updatePullListener();
         if(batteryReceiverRegistered){unregisterReceiver(batteryReceiver);batteryReceiverRegistered=false;}
         handler.removeCallbacksAndMessages(null);
         if (screenStateReceiverRegistered) {
@@ -1045,11 +1126,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         boolean registered = false;
         if (accelerometer != null) {
             registered |= sensorManager.registerListener(
-                    this, accelerometer, SensorManager.SENSOR_DELAY_GAME);
+                    this, accelerometer, 10_000);
         }
         if (gyroscope != null) {
             registered |= sensorManager.registerListener(
-                    this, gyroscope, SensorManager.SENSOR_DELAY_GAME);
+                    this, gyroscope, 10_000);
         }
         if ((heartRateSensor != null || vendorHeartRateSensor != null)
                 && checkSelfPermission(Manifest.permission.BODY_SENSORS)
@@ -1140,8 +1221,9 @@ public class MainActivity extends Activity implements SensorEventListener {
             if (result.isSwing()) {
                 // Keep metrics on the same clock domain as SystemClock.elapsedRealtime().
                 long swingElapsedRealtimeMs = nowElapsedNs / 1_000_000L;
-                double estimatedSpeedKmh = SessionMetrics.estimateRacketHeadSpeedKmh(
-                        result.getFilteredGyroscope());
+                double estimatedSpeedKmh = SessionMetrics.estimateBallSpeedKmh(
+                        result.getFilteredGyroscope(),
+                        result.getFilteredAcceleration());
                 metrics.addSwing(
                         result.getSwingClass(),
                         result.getIntensity(),
@@ -1208,6 +1290,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 break;
         }
         applySystemBackPolicy();
+        updatePullListener();
     }
 
     private void renderIdle() {
@@ -1288,9 +1371,26 @@ public class MainActivity extends Activity implements SensorEventListener {
         setContentView(content);
     }
 
+    private String displayedHomeClock;
+    private int homePendingCount;
+
+    private void refreshHomeClock() {
+        if (activityDestroyed || !roundLayout || state != AppState.IDLE || historyVisible
+                || roundDialogView != null || roundView == null || !hasWindowFocus()) return;
+        PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
+        if (power != null && !power.isInteractive()) return;
+        String clock = roundClock();
+        if (!clock.equals(displayedHomeClock)) renderRoundHome(clock);
+    }
+
     private void renderRoundIdle() {
-        setRoundPage(WatchRoundPages.home(roundClock(), rightHanded,
-                SessionStore.listPending(this).size(),
+        homePendingCount = SessionStore.listPending(this).size();
+        renderRoundHome(roundClock());
+    }
+
+    private void renderRoundHome(String clock) {
+        displayedHomeClock = clock;
+        setRoundPage(WatchRoundPages.home(clock, rightHanded, homePendingCount,
                 getResources().getDisplayMetrics().widthPixels
                         / (double) getResources().getDisplayMetrics().density, syncInProgress()));
     }
@@ -1551,7 +1651,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         intensityText = metricTile(metricsTop, "强度", "分", "0.0", false);
         LinearLayout metricsBottom = new LinearLayout(this);
         metricsBottom.setOrientation(LinearLayout.HORIZONTAL);
-        speedText = metricTile(metricsBottom, "拍速", "km/h", "0", true);
+        speedText = metricTile(metricsBottom, "球速", "km/h", "0", true);
         swingsText = metricTile(metricsBottom, "挥拍", "次", "0", false);
         LinearLayout metricsLayout = new LinearLayout(this);
         metricsLayout.setOrientation(LinearLayout.VERTICAL);
@@ -1725,7 +1825,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 formatDuration(metrics.getActiveDurationMs(now))),
                 17, true);
         addWatchSummarySection(content, "运动表现", String.format(Locale.CHINA,
-                "挥拍  %s 次\n节奏  %s 次/分\n平均强度  %s 分\n平均拍速  %s km/h",
+                "挥拍  %s 次\n节奏  %s 次/分\n平均强度  %s 分\n平均球速  %s km/h",
                 WatchUiFormat.compactCount(metrics.getSwingCount()),
                 WatchUiFormat.compactDecimal(metrics.getCadencePerMinute(now)),
                 WatchUiFormat.compactDecimal(metrics.getAverageIntensity()),
@@ -1837,6 +1937,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             syncUiState = SyncUiState.SYNCING;
             updateSyncUi();
         }
+        handler.post(displayDeadline);
         BleSyncManager.get(this).sync(
                 summaryFile,
                 sessionId,
@@ -1917,6 +2018,17 @@ public class MainActivity extends Activity implements SensorEventListener {
             showMessage("没有待同步记录", Toast.LENGTH_SHORT);
             return;
         }
+        startPendingBatch(pending);
+    }
+
+    boolean startPhoneBatch() {
+        List<PendingSessionRepository.Record> pending = SessionStore.listPending(this);
+        if (pending.isEmpty()) return false;
+        startPendingBatch(pending);
+        return true;
+    }
+
+    private void startPendingBatch(List<PendingSessionRepository.Record> pending) {
         batchSyncQueue.clear();
         batchSyncQueue.addAll(pending);
         lastBatchFailure = "";
@@ -2797,8 +2909,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 {"挥拍", WatchUiFormat.compactCount(metrics.getSwingCount()) + " 次"},
                 {"节奏", WatchUiFormat.compactDecimal(metrics.getCadencePerMinute(now)) + " 次/分"},
                 {"平均强度", WatchUiFormat.compactDecimal(metrics.getAverageIntensity()) + " 分"},
-                {"平均拍速·估算", WatchUiFormat.speed(metrics.getAverageEstimatedSpeedKmh()) + " km/h"},
-                {"最快拍速·估算", WatchUiFormat.speed(metrics.getMaxEstimatedSpeedKmh()) + " km/h"},
+                {"平均球速·估算", WatchUiFormat.speed(metrics.getAverageEstimatedSpeedKmh()) + " km/h"},
+                {"最快球速·估算", WatchUiFormat.speed(metrics.getMaxEstimatedSpeedKmh()) + " km/h"},
                 {"最高强度", WatchUiFormat.compactDecimal(metrics.getMaxIntensity()) + " 分"},
                 {"回合", WatchUiFormat.compactCount(metrics.getRallyCount()) + " 个"},
                 {"最长回合", WatchUiFormat.compactCount(metrics.getLongestRallySwingCount()) + " 拍"},
@@ -3024,7 +3136,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
             }
             releaseWorkoutScreenWakeLock();
-            WorkoutProtectionService.stop(this);
+            if (!BleSyncManager.isTransferInProgress()) WorkoutProtectionService.stop(this);
         }
     }
 

@@ -625,6 +625,12 @@ public final class RoundScreen {
             int bg = c.cell.background;
             Box painted = c.cell.control ? new Box(c.box.left,c.box.top,c.box.right,c.box.top+48) : c.box;
             if (bg != 0) surface.rectangle(painted, bg, c.cell.control ? 24 : c.cell.oval ? -1 : c.cell.cornerRadius());
+            else if (c.cell.longPress && c.cell.id.startsWith("score:")) {
+                boolean mine = "score:us".equals(c.cell.id);
+                boolean pressed = c.cell.id.equals(holding);
+                int tint = mine ? (pressed ? 0x38b8ff4d : 0x16b8ff4d) : (pressed ? 0x38ff9d2e : 0x16ff9d2e);
+                surface.rectangle(painted, tint, c.cell.cornerRadius());
+            }
             for (Glyph g : c.glyphs) {
                 int icon=g.value.indexOf('▱');
                 if(icon<0) surface.text(g.value,g.x,g.baseline,g.style.size,g.style.bold,g.style.color);
@@ -644,6 +650,10 @@ public final class RoundScreen {
                 }
             }
             if (c.cell.hold && c.cell.id.equals(holding)) surface.progress(painted, progress, ACCENT);
+            else if (c.cell.longPress && c.cell.id.equals(holding) && progress >= 0.25) {
+                int ringColor = "score:us".equals(c.cell.id) ? LIME : ACCENT;
+                surface.progress(painted, Math.min(1.0, (progress - 0.25) / 0.75), ringColor);
+            }
             if(clipped) surface.unclip();
         }
     }

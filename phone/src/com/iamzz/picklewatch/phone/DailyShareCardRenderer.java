@@ -100,7 +100,7 @@ final class DailyShareCardRenderer {
         text(canvas, "当天表现", 108, 475, 30, TEXT, true, Paint.Align.LEFT);
         metric(canvas, "节奏", String.format(Locale.CHINA, "%.1f 次/分", day.cadencePerMinute), 205, 555);
         metric(canvas, "强度", String.format(Locale.CHINA, "%.1f 分", day.averageIntensity), 430, 555);
-        metric(canvas, "均拍速", String.format(Locale.CHINA, "%.0f km/h", day.averageEstimatedSpeedKmh), 655, 555);
+        metric(canvas, "均球速", String.format(Locale.CHINA, "%.0f km/h", day.averageEstimatedSpeedKmh), 655, 555);
         metric(canvas, "最快", String.format(Locale.CHINA, "%.0f km/h", day.maxEstimatedSpeedKmh), 880, 555);
     }
 

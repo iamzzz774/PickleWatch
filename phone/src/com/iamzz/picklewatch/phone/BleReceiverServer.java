@@ -47,10 +47,33 @@ final class BleReceiverServer {
     private boolean discoveryStarted;
     private boolean servicesHandled;
     private boolean ackWritePending;
+    private boolean pullConnection, requestPending, ackConfirmed;
+    private final com.iamzz.picklewatch.phone.core.PhonePull.Window pull = new com.iamzz.picklewatch.phone.core.PhonePull.Window();
+    private final Runnable pullTimeout = new Runnable() {
+        @Override public void run() {
+            if (running && pull.expire(SystemClock.elapsedRealtime()))
+                status("未发现手表，请打开手表匹克球首页后再下拉");
+        }
+    };
+
+    boolean syncing() {
+        return running && !ackConfirmed && (pull.active(SystemClock.elapsedRealtime()) || connecting || gatt != null);
+    }
+
+    void requestPull() {
+        if (!running || gatt != null || connecting || !pull.open(SystemClock.elapsedRealtime())) return;
+        if (!scanning) startScanning();
+        if (!running) return;
+        lastFailure = "";
+        status("正在查找手表 · 请保持手表匹克球首页亮屏");
+        handler.removeCallbacks(pullTimeout);
+        handler.postDelayed(pullTimeout, BleTransferPolicy.DISCOVERY_MS);
+    }
     private int failures;
     private int negotiatedMtu = 23;
     private boolean mtuPending, storing, connecting;
     private String lastFailure = "";
+    private String lastResult = "等待手表发送记录";
     private void status(String stage) {
         if (listener != null) listener.onStatus(stage, lastFailure);
     }
@@ -133,11 +156,13 @@ final class BleReceiverServer {
         ScanSettings settings = new ScanSettings.Builder()
                 .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build();
         try {
-            scanner.startScan(java.util.Collections.singletonList(sessionMarker), settings, scanCallback);
+            ScanFilter available = new ScanFilter.Builder()
+                    .setManufacturerData(BleSyncProtocol.DISCOVERY_MANUFACTURER_ID, BleSyncProtocol.pullMarker()).build();
+            scanner.startScan(java.util.Arrays.asList(sessionMarker, available), settings, scanCallback);
             scanning = true;
             Log.i(TAG, "scanning for watch summaries");
             if (listener != null) listener.onReady();
-            status("等待手表发送记录");
+            status(lastResult);
         } catch (SecurityException exception) {
             fatal("缺少附近设备权限");
         } catch (RuntimeException exception) {
@@ -173,8 +198,14 @@ final class BleReceiverServer {
         if (result.getScanRecord() == null) return false;
         byte[] marker = result.getScanRecord().getManufacturerSpecificData(
                 BleSyncProtocol.DISCOVERY_MANUFACTURER_ID);
-        if (!BleSyncProtocol.isSessionDiscoveryMarker(marker)) return false;
-        return considerPeer(result.getDevice(), result.getRssi());
+        boolean requested = java.util.Arrays.equals(marker, BleSyncProtocol.pullMarker());
+        if (requested ? !pull.active(SystemClock.elapsedRealtime()) : !BleSyncProtocol.isSessionDiscoveryMarker(marker)) return false;
+        if (!considerPeer(result.getDevice(), result.getRssi())) return false;
+        pullConnection = requested;
+        pull.close();
+        handler.removeCallbacks(pullTimeout);
+        status("正在连接手表…");
+        return true;
     }
 
     private synchronized boolean considerPeer(
@@ -246,6 +277,7 @@ final class BleReceiverServer {
                     if (!callbackGatt.discoverServices()) reconnectLater("service discovery rejected");
                 } catch (SecurityException exception) { fatal("缺少蓝牙连接权限"); }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
+                if (ackConfirmed) { reconnectLater("transfer complete"); return; }
                 reconnectLater("watch disconnected status=" + status);
             }
             }});
@@ -295,7 +327,14 @@ final class BleReceiverServer {
                 reconnectLater(BleTransferPolicy.MTU_REASON); return;
             }
             negotiatedMtu = mtu;
-            enableNotifications();
+            if (!pullConnection) { enableNotifications(); return; }
+            requestPending = true;
+            stage("请求手表同步超时", BleTransferPolicy.SUBSCRIBE_MS);
+            ackCharacteristic.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+            ackCharacteristic.setValue(BleSyncProtocol.pullMarker());
+            try {
+                if (!callbackGatt.writeCharacteristic(ackCharacteristic)) reconnectLater("手表同步请求未发出");
+            } catch (RuntimeException e) { reconnectLater("手表同步请求失败"); }
             }});
         }
 
@@ -332,6 +371,12 @@ final class BleReceiverServer {
             if (storing) return;
             deadlines.progress(SystemClock.elapsedRealtime());
             byte[] value = receivedValue;
+            if (pullConnection && java.util.Arrays.equals(value, BleSyncProtocol.emptyReply())) {
+                lastResult = "手表没有待同步记录";
+                reconnectLater("transfer complete");
+                return;
+            }
+            pullConnection = false;
             BleSyncProtocol.FrameState state = collector.accept(value);
             if (state == BleSyncProtocol.FrameState.ERROR) {
                 reconnectLater("malformed watch frame");
@@ -346,6 +391,12 @@ final class BleReceiverServer {
             handler.post(new Runnable() { @Override public void run() {
                 if (!epoch.matches(generation, callbackGatt, gatt) || !running) return;
             if (callbackGatt != gatt || !isGattPeerAllowed()) return;
+            if (characteristic == ackCharacteristic && requestPending) {
+                requestPending = false;
+                if (status == BluetoothGatt.GATT_SUCCESS) enableNotifications();
+                else reconnectLater("手表暂时无法同步");
+                return;
+            }
             if (characteristic != ackCharacteristic || !ackWritePending) return;
             ackWritePending = false;
             Log.i(TAG, "durable-store ACK write status=" + status);
@@ -354,7 +405,9 @@ final class BleReceiverServer {
                 return;
             }
             failures = 0;
-            status("记录已保存并确认");
+            ackConfirmed = true;
+            lastResult = "记录已保存并确认";
+            status(lastResult);
             later(generation, new Runnable() {
                 @Override public void run() { reconnectLater("transfer complete"); }
             }, 350L);
@@ -413,7 +466,8 @@ final class BleReceiverServer {
             storage.execute(new Runnable() { @Override public void run() {
                 String failure = null;
                 BleStoredTransfer.Result result = null;
-                try { result = BleStoredTransfer.store(repository, envelope, System.currentTimeMillis()); }
+                try { result = BleStoredTransfer.store(repository, envelope, System.currentTimeMillis(),
+                        new BleStoredTransfer.Saved() { public void accept(String id) { HealthExport.saved(context, id); } }); }
                 catch (IOException exception) { failure = exception.getMessage(); }
                 catch (RuntimeException exception) { failure = "手机未能保存记录包，手表记录已保留"; }
                 final String resultFailure = failure;
@@ -470,11 +524,12 @@ final class BleReceiverServer {
         boolean success = "transfer complete".equals(reason);
         if (success) { failures = 0; lastFailure = ""; }
         else { failures = Math.min(10, failures + 1); lastFailure = reason; }
+        if (!success) lastResult = "等待手表发送记录";
         closeGatt();
         collector.reset();
         final long generation = epoch.current();
         long delay = BleTransferPolicy.rescanDelay(failures);
-        status(success ? "等待下一条记录" : "同步暂停，" + delay / 1000 + "秒后恢复接收；可在手表手动重试");
+        status(success ? lastResult : "同步暂停，" + delay / 1000 + "秒后恢复接收；可在手表手动重试");
         later(generation, new Runnable() { @Override public void run() { startScanning(); }}, delay);
     }
 
@@ -482,6 +537,7 @@ final class BleReceiverServer {
         epoch.next();
         handler.removeCallbacksAndMessages(sessionTasks);
         sessionTasks = new Object();
+        pullConnection = requestPending = ackConfirmed = false;
         connecting = false;
         discoveryStarted = false;
         servicesHandled = false;

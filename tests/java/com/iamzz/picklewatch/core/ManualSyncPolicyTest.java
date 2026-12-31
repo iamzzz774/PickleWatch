@@ -7,6 +7,20 @@ import java.nio.file.Paths;
 
 final class ManualSyncPolicyTest {
     static void runAll() {
+        check(SyncDisplay.usesWristHint("OWW261") && !SyncDisplay.usesWristHint("OWW251")
+                && !SyncDisplay.usesWristHint(null), "wrist hint is separate from workout host gate");
+        SyncDisplay display = new SyncDisplay();
+        check(display.hold(10,true,true,false), "Home grace");
+        check(display.hold(30009,true,true,false), "grace not renewed by renders");
+        check(!display.hold(30010,true,true,false), "release idle Home");
+        check(display.hold(30011,true,true,true), "BLE handshake after grace");
+        check(display.hold(90000,true,true,true), "long batch stays protected");
+        check(!display.hold(90010,true,true,false), "no extra delay after completion");
+        check(display.hold(90100,true,false,true), "manual history sync");
+        check(!display.hold(90200,false,true,true), "pause/destroy/workout release");
+        check(display.hold(90300,true,true,false), "new Home entry");
+        check(!display.hold(90400,true,false,false), "leave Home");
+        System.out.println("SyncDisplay PASS grace/handshake/batch/release/focus/re-entry");
         int checked = 0;
         for (String state : new String[]{"IDLE", "SUMMARY", "COUNTDOWN", "RECORDING", "PAUSED", null, "unknown"}) {
             for (boolean active : new boolean[]{false, true}) {

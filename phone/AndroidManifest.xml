@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.iamzz.picklewatch.phone"
-    android:versionCode="59"
-    android:versionName="2.7.14">
+    android:versionCode="70"
+    android:versionName="2.7.25">
 
     <uses-sdk
         android:minSdkVersion="23"
@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE" />
+    <uses-permission android:name="android.permission.health.WRITE_TOTAL_CALORIES_BURNED" />
 
     <uses-feature
         android:name="android.hardware.bluetooth_le"
@@ -52,6 +55,13 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".HealthPrivacyActivity" android:exported="true"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity>
         <service
             android:name=".ReceiverService"
             android:exported="false"

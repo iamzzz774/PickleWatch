@@ -9,6 +9,7 @@ public final class SwingDetectorTest {
         calibrationTracksRestingGravity();
         invalidSampleDoesNotPoisonDetector();
         capturesPostTriggerGyroscopePeak();
+        integratesWindowGyroscopeToReduceOtherClassification();
     }
 
     private static SwingDetector freshDetector() {
@@ -164,6 +165,24 @@ public final class SwingDetectorTest {
         TestSupport.assertEquals(SwingDetector.SwingClass.FOREHAND,
                 zDominant.getSwingClass(),
                 "实战其他类达68%后，中等Z轴主导动作应可进入正反手分类");
+    }
+
+    private static void integratesWindowGyroscopeToReduceOtherClassification() {
+        SwingDetector detector = freshDetector();
+        long start = 500_000_000L;
+        SwingDetector.Result result = null;
+        for (int i = 0; i <= 10; i++) {
+            float gx = (i == 3) ? 8.5f : 1.0f;
+            float gz = (i == 3) ? -1.5f : -4.2f;
+            SwingDetector.Result sample = detector.update(start + i * 20_000_000L,
+                    7.0f, 1.0f, 15.0f, gx, 1.0f, gz);
+            if (sample.isSwing()) result = sample;
+        }
+        TestSupport.assertTrue(result != null && result.isSwing(),
+                "窗口积分场景应正常确认挥拍");
+        TestSupport.assertEquals(SwingDetector.SwingClass.FOREHAND,
+                result.getSwingClass(),
+                "单帧 X 轴毛刺不应覆盖整窗 Z 轴角位移主导的正手分类");
     }
 
 }

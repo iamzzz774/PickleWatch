@@ -78,7 +78,7 @@ public final class WatchRoundPages {
                 new Cell("score:opponent", 0, t("对方", 10, ACCENT, false), t(d.scoreOpponent, d.scoreOpponent.length() > 5 ? 14 : 32, ACCENT, true)).longPress()
                     .describe("对方比分 " + d.scoreOpponent + "，轻点加一，长按减一")));
         s.add(new Row("total/cadence", 36, 204, compactMetric("挥拍", d.total, "次", WHITE), compactMetric("节奏", d.cadence, "次/分", WHITE)));
-        s.add(new Row("intensity/speed", 36, 168, compactMetric("均强", d.intensity, "分", WHITE), compactMetric("拍速", d.speed, "km/h", LIME)));
+        s.add(new Row("intensity/speed", 36, 168, compactMetric("均强", d.intensity, "分", WHITE), compactMetric("球速", d.speed, "km/h", LIME)));
         s.status = d.status; s.hrRing=d.hrRing;
         s.accessibilityStatus=(d.hrRing==null?"":d.hrRing.description())+WorkoutStatusArcs.legend(d.status);
         s.deviceClock=d.clock;s.battery=d.battery;
@@ -174,7 +174,7 @@ public final class WatchRoundPages {
             s.add(row("summary stat " + i, hero?54:48, new Cell("", DARK,
                 t(label,11,MUTED,false),t(stats[i][1],hero?20:16,hero?ACCENT:WHITE,true))));
         }
-        s.accessibilityStatus="拍速为腕部模型估算的拍头速度，不是球速或雷达测速。腕部分类、回合与热量均为估算。";
+        s.accessibilityStatus="球速为腕部传感器融合模型估算的离拍初速，非雷达测速。腕部分类、回合与热量均为估算。";
         return s;
     }
     public static Scene summary(boolean saved, String[][] stats) {
