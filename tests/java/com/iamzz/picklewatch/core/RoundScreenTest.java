@@ -210,7 +210,7 @@ public final class RoundScreenTest {
                         if(width<0) {width=cell.box.width();height=cell.box.height();}
                         check(Math.abs(width-cell.box.width())<.001,"scrolling pill width changed");
                         check(Math.abs(height-cell.box.height())<.001 && height>=48-.001,"pill heights differ size="+size+" id="+id+" height="+height+" actual="+cell.box.height());
-                        check(cell.cell.cornerRadius()==14,"pill radius differs");
+                        check(cell.cell.cornerRadius()==24,"pill radius differs");
                         check(cell.cell.control && cell.cell.texts.get(1).size==11,"control icon/label policy");
                         check(frame.circle.contains(cell.box),"full pill outside safe circle");
                         cell.cell.enabled=false;

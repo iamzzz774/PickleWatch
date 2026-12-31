@@ -9,8 +9,9 @@ import com.iamzz.picklewatch.core.RoundGeometry.Box;
  * the offline harness supplies its own raster backend, never sample app state. */
 public final class RoundScreen {
     public static final int WHITE = 0xffffffff, MUTED = 0xffa8b0c0,
-            ACCENT = 0xffdfff3f, LIME = 0xffb8ff4d, DARK = 0xff1b2430,
-            DANGER = 0xffff6969;
+            ACCENT = 0xffdfff3f, LIME = 0xffb8ff4d, DARK = 0xff222427,
+            DANGER = 0xffff6969, OPPO_GREEN = 0xff20c95b, OPPO_RED = 0xffc92c3e,
+            OPPO_LIGHT_GRAY = 0xffb4b6b9, OPPO_DARK_GRAY = 0xff333538;
     public static final double TARGET = 48, GAP = 4, PAD = 6;
 
     public interface Surface {
@@ -68,7 +69,7 @@ public final class RoundScreen {
         public Cell longPress() { longPress = true; return this; }
         public Cell enabled(boolean value) { enabled = value; return this; }
         public Cell oval() { oval = true; return this; }
-        public double cornerRadius() { return 14; }
+        public double cornerRadius() { return 24; }
         public boolean actionable() { return !id.isEmpty(); }
     }
     public static final class Row {
