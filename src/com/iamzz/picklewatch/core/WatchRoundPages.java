@@ -14,7 +14,7 @@ public final class WatchRoundPages {
         return new Cell("", 0, t(value, sp, color, false));
     }
     public static Cell action(String id, String value, boolean primary) {
-        return new Cell(id, primary ? OPPO_GREEN : DARK,
+        return new Cell(id, primary ? ACCENT : DARK,
                 t(value, 17, primary ? 0xff000000 : WHITE, true)).describe(value);
     }
     public static Row row(String name, double h, Cell... cells) {
@@ -37,7 +37,7 @@ public final class WatchRoundPages {
         s.add(row("home title", 26, new Cell("", 0, t(syncing ? "同步中" : "匹克球", 19, WHITE, true))));
         double go = Math.min(106, Math.max(72, diameter * .40));
         s.add(new Row("GO", go, go,
-                new Cell("go", OPPO_GREEN, t("GO", 28, 0xff000000, true),
+                new Cell("go", ACCENT, t("GO", 28, 0xff000000, true),
                         t(right ? "右手" : "左手", 12, 0xff000000, false)).oval()
                         .enabled(!syncing).describe("开始三秒校准并记录，当前持拍手" + (right ? "右手" : "左手"))));
         s.add(new Row("center gear", 48, 48,
@@ -121,11 +121,11 @@ public final class WatchRoundPages {
         s.add(row("control clock", 18, label(clock, 11, WHITE)));
         s.add(title("匹克球"));
         s.add(row("control upper", 64,
-                control("end", "×", "结束", OPPO_RED, 0xff000000).hold(),
-                control("pause", paused ? "▶" : "Ⅱ", paused ? "继续" : "暂停", OPPO_GREEN, 0xff000000)));
+                control("end", "×", "结束", 0xffff2674, 0xff000000).hold(),
+                control("pause", paused ? "▶" : "Ⅱ", paused ? "继续" : "暂停", 0xff00e6a0, 0xff000000)));
         s.add(row("control lower", 64,
-                control("details", "≡", "详情", OPPO_LIGHT_GRAY, 0xff000000).describe("查看本局详情，不退出运动"),
-                control("next", "↻", "下一局", OPPO_DARK_GRAY, WHITE).hold()));
+                control("details", "≡", "详情", WHITE, 0xff000000).describe("查看本局详情，不退出运动"),
+                control("next", "↻", "下一局", 0xff3455b4, WHITE).hold()));
         s.footer = nav(1);
         return s;
     }
